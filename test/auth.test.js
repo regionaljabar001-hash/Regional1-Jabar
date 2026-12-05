@@ -62,7 +62,21 @@ test("each menu item is a navigable link", async () => {
   const response = await fetch(origin);
   assert.equal(response.status, 200);
   const html = await response.text();
+  assert.match(html, /<h1>Masuk ke Regional1-Jabar<\/h1>/);
+  assert.match(html, /id="stock-stack"/);
+  assert.doesNotMatch(html, /simulator|sim-initial|simulation-results/i);
+  const assetPage = html.match(/<section class="page" data-page="assets" hidden>([\s\S]*?)<\/section>/)?.[1];
+  const inventoryPage = html.match(/<section class="page" data-page="inventory-list" hidden>([\s\S]*?)<\/section>/)?.[1];
+  assert.match(assetPage, /id="asset-form"/);
+  assert.doesNotMatch(assetPage, /id="asset-table"/);
+  assert.match(inventoryPage, /id="inventory-branch"/);
+  assert.match(inventoryPage, /id="asset-table"/);
+  assert.match(inventoryPage, /id="inventory-totals"/);
+  for (const condition of ["Baik", "Rusak ringan", "Rusak berat", "Lainnya"]) {
+    assert.ok(inventoryPage.includes(`<th>${condition}</th>`));
+  }
+  assert.doesNotMatch(inventoryPage, /<th>Kondisi<\/th>/);
   const links = [...html.matchAll(/<a class="nav-item" data-view="([^"]+)" href="#([^"]+)"/g)];
-  assert.equal(links.length, 8);
+  assert.equal(links.length, 9);
   for (const [, view, destination] of links) assert.equal(destination, view);
 });

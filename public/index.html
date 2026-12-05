@@ -26,6 +26,7 @@
         <a class="nav-item" data-view="dashboard" href="#dashboard"><span>▦</span>Dashboard</a>
         <a class="nav-item" data-view="branches" href="#branches"><span>⌂</span>Data Cabang</a>
         <a class="nav-item" data-view="assets" href="#assets"><span>▤</span>Inventaris Aset</a>
+        <a class="nav-item" data-view="inventory-list" href="#inventory-list"><span>☷</span>Daftar Inventaris</a>
         <a class="nav-item" data-view="auction-input" href="#auction-input"><span>＋</span>Input Lelang</a>
         <a class="nav-item" data-view="monitoring" href="#monitoring"><span>◷</span>Monitoring Lelang</a>
         <a class="nav-item" data-view="sales" href="#sales"><span>✓</span>Barang Terjual</a>
@@ -43,7 +44,7 @@
         <div class="login-card">
           <div class="login-icon">🔐</div>
           <p class="eyebrow">AREA INTERNAL</p>
-          <h1>Masuk ke dashboard</h1>
+          <h1>Masuk ke Regional1-Jabar</h1>
           <p class="muted">Masukkan PIN bersama petugas untuk mengelola aset dan hasil lelang.</p>
           <form id="login-form" class="form-stack">
             <label>PIN internal
@@ -62,15 +63,17 @@
           <span class="date-pill" id="today-label"></span>
         </div>
         <div id="dashboard-cards" class="stats-grid"></div>
-        <div class="panel">
-          <div class="panel-heading"><div><h2>Simulasi monitoring aset</h2><p class="muted">Geser nilai untuk melihat dampak pada stok. Simulasi ini tidak disimpan.</p></div><span class="tag">SIMULASI</span></div>
-          <div class="simulator">
-            <label>Jumlah aset awal <output id="initial-output">100 unit</output><input id="sim-initial" type="range" min="0" max="500" value="100"></label>
-            <label>Jumlah masuk lelang <output id="auction-output">40 unit</output><input id="sim-auction" type="range" min="0" max="100" value="40"></label>
-            <label>Jumlah sudah terjual <output id="sold-output">25 unit</output><input id="sim-sold" type="range" min="0" max="100" value="25"></label>
+        <div class="panel stock-summary">
+          <div class="panel-heading">
+            <div><h2>Komposisi stok aktual</h2><p class="muted">Status seluruh aset berdasarkan data yang tersimpan.</p></div>
+            <span class="live-indicator"><i></i> DATA AKTUAL</span>
           </div>
-          <div id="simulation-results" class="simulation-results"></div>
-          <p class="formula-note">Sisa seluruh aset = stok awal − jumlah terjual. Barang yang masuk lelang belum mengurangi stok.</p>
+          <div class="stock-summary-total">
+            <strong id="stock-available">0</strong>
+            <span>unit tersedia di seluruh cabang</span>
+          </div>
+          <div id="stock-stack" class="stock-stack" role="img" aria-label="Komposisi stok aktual"></div>
+          <div id="stock-legend" class="stock-legend"></div>
         </div>
         <div class="panel">
           <div class="panel-heading"><div><h2>Rekapitulasi per cabang</h2><p class="muted">Stok tersedia dihitung dari qty awal dikurangi yang benar-benar terjual.</p></div></div>
@@ -105,9 +108,16 @@
             <div class="span-2 form-footer"><p class="form-message" id="asset-message" aria-live="polite"></p><button class="button button-primary" type="submit">Simpan aset</button></div>
           </form>
         </div>
+      </section>
+
+      <section class="page" data-page="inventory-list" hidden>
+        <div class="page-heading"><div><p class="eyebrow">DATA BARANG</p><h1>Daftar Inventaris</h1><p class="muted">Lihat setiap jenis aset dan jumlah stoknya, dikelompokkan per cabang.</p></div></div>
         <div class="panel">
-          <div class="panel-heading"><div><h2>Daftar inventaris</h2><p class="muted">Stok tersedia = qty awal − qty terjual.</p></div></div>
-          <div class="table-wrap"><table><thead><tr><th>Barang</th><th>Cabang</th><th>Kondisi</th><th>Aset awal</th><th>Belum dilelang</th><th>Lelang belum terjual</th><th>Terjual</th><th>Tersedia</th></tr></thead><tbody id="asset-table"></tbody></table></div>
+          <div class="panel-heading">
+            <div><h2>Inventaris per cabang</h2><p class="muted">Stok tersedia = qty awal − qty terjual. Jumlah tersedia ditampilkan menurut kondisi utama setiap produk.</p></div>
+            <label class="filter-label">Cabang<select id="inventory-branch" class="branch-select"><option value="">Semua cabang</option></select></label>
+          </div>
+          <div class="table-wrap"><table><thead><tr><th>Barang</th><th>Cabang</th><th>Baik</th><th>Rusak ringan</th><th>Rusak berat</th><th>Lainnya</th><th>Aset awal</th><th>Belum dilelang</th><th>Lelang belum terjual</th><th>Terjual</th><th>Tersedia</th></tr></thead><tbody id="asset-table"></tbody><tfoot id="inventory-totals"></tfoot></table></div>
         </div>
       </section>
 
@@ -160,7 +170,7 @@
       <section class="page" data-page="catalog" hidden>
         <div class="page-heading"><div><p class="eyebrow">TERBUKA UNTUK PUBLIK</p><h1>Katalog Barang Lelang</h1><p class="muted">Barang tersedia dan informasi harga lelang. Katalog ini tidak menyediakan transaksi online.</p></div><button id="catalog-refresh" class="button button-outline" type="button">Muat ulang</button></div>
         <div class="catalog-toolbar"><label class="search-box"><span>⌕</span><input id="catalog-search" type="search" placeholder="Cari nama, kategori, atau cabang"></label><label>Cabang<select id="catalog-branch"><option value="">Semua cabang</option></select></label></div>
-        <div id="catalog-grid" class="catalog-grid"></div>
+        <div id="catalog-grid" class="catalog-list"></div>
         <p id="catalog-empty" class="empty-state" hidden>Belum ada barang tersedia pada katalog.</p>
       </section>
 

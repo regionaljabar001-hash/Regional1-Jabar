@@ -7,6 +7,7 @@ const currency = new Intl.NumberFormat("id-ID", {
   maximumFractionDigits: 0
 });
 const numberFormat = new Intl.NumberFormat("id-ID");
+const inventoryConditions = ["Baik", "Rusak ringan", "Rusak berat", "Lainnya"];
 
 function escapeHtml(value) {
   return String(value ?? "").replace(/[&<>"']/g, (character) => ({
@@ -83,7 +84,8 @@ function showView(view) {
   });
   if (view === "dashboard" && state.authenticated) loadDashboard();
   if (view === "branches" && state.authenticated) loadBranches();
-  if (view === "assets" && state.authenticated) loadAssets();
+  if (view === "assets" && state.authenticated) loadAssetForm();
+  if (view === "inventory-list" && state.authenticated) loadAssets();
   if (view === "auction-input" && state.authenticated) loadAuctionForm();
   if (view === "monitoring" && state.authenticated) loadMonitoring();
   if (view === "sales" && state.authenticated) loadSales();
@@ -108,9 +110,9 @@ function branchOptions(selected = "", withPlaceholder = true) {
 async function loadBranchData() {
   state.branches = await api("/api/branches");
   $$(".branch-select").forEach((select) => {
-    const preserveBlank = select.id === "monitor-branch";
+    const showAllBranches = select.id === "monitor-branch" || select.id === "inventory-branch";
     const current = select.value;
-    select.innerHTML = `${preserveBlank ? '<option value="">Semua cabang</option>' : '<option value="">Pilih cabang</option>'}${state.branches.map((branch) =>
+    select.innerHTML = `${showAllBranches ? '<option value="">Semua cabang</option>' : '<option value="">Pilih cabang</option>'}${state.branches.map((branch) =>
       `<option value="${branch.id}">${escapeHtml(branch.name)}</option>`
     ).join("")}`;
     if ([...select.options].some((option) => option.value === current)) select.value = current;
@@ -136,6 +138,7 @@ async function loadDashboard() {
       renderStat("Total nilai aset", money(totals.asset_value), "Rp", ""),
       renderStat("Total nilai daftar lelang", money(totals.auction_value), "Rp", "")
     ].join("");
+    updateStockSummary(totals);
     $("#dashboard-branches").innerHTML = data.branches.length ? data.branches.map((branch) => `
       <tr>
         <td><span class="table-primary">${escapeHtml(branch.name)}</span></td>
@@ -145,10 +148,38 @@ async function loadDashboard() {
         <td><span class="pill">${units(branch.available_units)}</span></td>
         <td>${money(branch.asset_value)}</td>
       </tr>`).join("") : '<tr><td class="empty-cell" colspan="6">Belum ada data aset.</td></tr>';
-    updateSimulation();
   } catch (error) {
     showToast(error.message, true);
   }
+}
+
+function updateStockSummary(totals) {
+  const initial = Math.max(0, Number(totals.initial_units) || 0);
+  const auctioned = Math.min(initial, Math.max(0, Number(totals.auctioned_units) || 0));
+  const sold = Math.min(auctioned, Math.max(0, Number(totals.sold_units) || 0));
+  const segments = [
+    { label: "Belum dilelang", amount: initial - auctioned, className: "stock-segment-unauctioned" },
+    { label: "Dilelang, belum terjual", amount: auctioned - sold, className: "stock-segment-unsold" },
+    { label: "Sudah terjual", amount: sold, className: "stock-segment-sold" }
+  ];
+
+  $("#stock-available").textContent = numberFormat.format(initial - sold);
+  $("#stock-stack").setAttribute(
+    "aria-label",
+    segments.map((segment) => `${segment.label}: ${units(segment.amount)}`).join(", ")
+  );
+  $("#stock-stack").innerHTML = segments.map((segment) => {
+    const percentage = initial ? (segment.amount / initial) * 100 : 0;
+    return `<span class="stock-segment ${segment.className}" style="width:${percentage}%" aria-hidden="true"></span>`;
+  }).join("");
+  $("#stock-legend").innerHTML = segments.map((segment) => {
+    const percentage = initial ? Math.round((segment.amount / initial) * 100) : 0;
+    return `<div class="stock-legend-item">
+      <span class="stock-legend-label"><i class="${segment.className}"></i>${segment.label}</span>
+      <strong>${units(segment.amount)}</strong>
+      <small>${percentage}%</small>
+    </div>`;
+  }).join("");
 }
 
 async function loadBranches() {
@@ -164,15 +195,78 @@ async function loadAssets() {
   try {
     await loadBranchData();
     state.assets = await api("/api/assets");
-    $("#asset-table").innerHTML = state.assets.length ? state.assets.map((asset) => `
+    renderInventory();
+  } catch (error) { showToast(error.message, true); }
+}
+
+function renderInventory() {
+  const branchId = $("#inventory-branch").value;
+  const assets = branchId
+    ? state.assets.filter((asset) => String(asset.branch_id) === branchId)
+    : state.assets;
+  const emptyMessage = state.assets.length
+    ? "Tidak ada aset pada cabang yang dipilih."
+    : "Belum ada data aset. Tambahkan aset melalui menu Inventaris Aset.";
+  $("#asset-table").innerHTML = assets.length
+    ? renderAssetRows(assets)
+    : `<tr><td class="empty-cell" colspan="11">${emptyMessage}</td></tr>`;
+
+  const totals = assets.reduce((result, asset) => {
+    const condition = inventoryConditions.includes(asset.condition) ? asset.condition : "Lainnya";
+    result.initial += Number(asset.quantity_initial);
+    result.unauctioned += Number(asset.unauctioned_units);
+    result.auctionUnsold += Number(asset.auction_unsold_units);
+    result.sold += Number(asset.sold_units);
+    result.available += Number(asset.available_units);
+    result.conditions[condition] += Number(asset.available_units);
+    return result;
+  }, {
+    initial: 0, unauctioned: 0, auctionUnsold: 0, sold: 0,
+    available: 0, conditions: { "Baik": 0, "Rusak ringan": 0, "Rusak berat": 0, "Lainnya": 0 }
+  });
+  $("#inventory-totals").innerHTML = `<tr class="inventory-total-row">
+    <th scope="row" colspan="6">TOTAL · ${numberFormat.format(assets.length)} jenis barang</th>
+    <td>${units(totals.initial)}</td><td>${units(totals.unauctioned)}</td>
+    <td>${units(totals.auctionUnsold)}</td><td>${units(totals.sold)}</td>
+    <td>${units(totals.available)}</td>
+  </tr>
+  <tr class="inventory-condition-row">
+    <th scope="row" colspan="2">TOTAL KONDISI TERSEDIA</th>
+    ${inventoryConditions.map((condition) => `<td class="inventory-condition-total">${units(totals.conditions[condition])}</td>`).join("")}
+    <td colspan="5"></td>
+  </tr>`;
+}
+
+async function loadAssetForm() {
+  try {
+    await loadBranchData();
+  } catch (error) { showToast(error.message, true); }
+}
+
+function renderAssetRows(assets) {
+  const groups = new Map();
+  for (const asset of assets) {
+    if (!groups.has(asset.branch_name)) groups.set(asset.branch_name, []);
+    groups.get(asset.branch_name).push(asset);
+  }
+
+  return [...groups.entries()].map(([branchName, branchAssets]) => {
+    const initialUnits = branchAssets.reduce((total, asset) => total + Number(asset.quantity_initial), 0);
+    const heading = `<tr class="asset-group-row"><td colspan="11"><div class="asset-group-content">
+      <span class="asset-group-heading">${escapeHtml(branchName)}</span>
+      <span class="asset-group-meta">${numberFormat.format(branchAssets.length)} jenis barang · ${units(initialUnits)} stok awal</span>
+    </div></td></tr>`;
+    const rows = branchAssets.map((asset) => `
       <tr>
         <td><span class="table-primary">${escapeHtml(asset.name)}</span><span class="table-secondary">${escapeHtml(asset.code)} · ${escapeHtml(asset.category)}</span></td>
-        <td>${escapeHtml(asset.branch_name)}</td><td>${escapeHtml(asset.condition)}</td>
+        <td>${escapeHtml(asset.branch_name)}</td>
+        ${inventoryConditions.map((condition) => `<td class="inventory-condition-qty">${numberFormat.format(condition === (inventoryConditions.includes(asset.condition) ? asset.condition : "Lainnya") ? Number(asset.available_units) : 0)}</td>`).join("")}
         <td>${units(asset.quantity_initial)}</td><td>${units(asset.unauctioned_units)}</td>
         <td>${units(asset.auction_unsold_units)}</td><td>${units(asset.sold_units)}</td>
         <td><span class="pill">${units(asset.available_units)}</span></td>
-      </tr>`).join("") : '<tr><td class="empty-cell" colspan="8">Belum ada data aset. Tambahkan aset melalui form di atas.</td></tr>';
-  } catch (error) { showToast(error.message, true); }
+      </tr>`).join("");
+    return heading + rows;
+  }).join("");
 }
 
 async function loadAuctionForm() {
@@ -255,13 +349,6 @@ async function loadCatalog() {
   }
 }
 
-function safePhotoUrl(value) {
-  try {
-    const url = new URL(value, window.location.origin);
-    return ["http:", "https:"].includes(url.protocol) ? url.href : "";
-  } catch { return ""; }
-}
-
 function renderCatalog() {
   const search = ($("#catalog-search").value || "").trim().toLocaleLowerCase("id");
   const branchId = $("#catalog-branch").value;
@@ -272,19 +359,19 @@ function renderCatalog() {
   });
   $("#catalog-empty").hidden = items.length > 0;
   $("#catalog-empty").textContent = "Belum ada barang tersedia pada katalog.";
-  $("#catalog-grid").innerHTML = items.map((item) => {
-    const photo = safePhotoUrl(item.photo_url);
-    const image = photo
-      ? `<img class="catalog-image" src="${escapeHtml(photo)}" alt="${escapeHtml(item.name)}">`
-      : '<div class="catalog-image" aria-label="Foto barang tidak tersedia">▧</div>';
-    return `<article class="catalog-card">${image}<div class="catalog-body">
-      <span class="pill">${units(item.quantity_available)} tersedia</span>
-      <h2>${escapeHtml(item.name)}</h2>
-      <p class="catalog-meta">${escapeHtml(item.branch_name)} · ${escapeHtml(item.category)}<br>Kode: ${escapeHtml(item.code)}</p>
-      <div class="catalog-price"><span>Harga satuan lelang</span><strong>${item.unit_price === null ? "Belum ditentukan" : money(item.unit_price)}</strong>
-      ${item.auction_date ? `<span>Info lelang: ${dateLabel(item.auction_date)}</span>` : ""}</div>
-    </div></article>`;
-  }).join("");
+  $("#catalog-grid").innerHTML = items.map((item) => `
+    <article class="catalog-item">
+      <div class="catalog-item-main">
+        <h2>${escapeHtml(item.name)}</h2>
+        <p class="catalog-meta">${escapeHtml(item.branch_name)} · ${escapeHtml(item.category)} · Kode: ${escapeHtml(item.code)}</p>
+        ${item.auction_date ? `<p class="catalog-meta">Info lelang: ${dateLabel(item.auction_date)}</p>` : ""}
+      </div>
+      <div class="catalog-item-side">
+        <span class="pill">${units(item.quantity_available)} tersedia</span>
+        <div class="catalog-price"><span>Harga satuan lelang</span><strong>${item.unit_price === null ? "Belum ditentukan" : money(item.unit_price)}</strong></div>
+      </div>
+    </article>`
+  ).join("");
 }
 
 async function loadReports() {
@@ -298,25 +385,6 @@ async function loadReports() {
         <td>${money(branch.asset_value)}</td><td>${money(branch.auction_value)}</td>
       </tr>`).join("");
   } catch (error) { showToast(error.message, true); }
-}
-
-function updateSimulation() {
-  const initial = Number($("#sim-initial").value);
-  const auction = Math.min(Number($("#sim-auction").value), initial);
-  const sold = Math.min(Number($("#sim-sold").value), auction);
-  $("#sim-auction").max = initial;
-  $("#sim-sold").max = auction;
-  $("#sim-auction").value = auction;
-  $("#sim-sold").value = sold;
-  $("#initial-output").textContent = units(initial);
-  $("#auction-output").textContent = units(auction);
-  $("#sold-output").textContent = units(sold);
-  $("#simulation-results").innerHTML = [
-    ["Belum dilelang", initial - auction],
-    ["Dilelang, belum terjual", auction - sold],
-    ["Sudah terjual", sold],
-    ["Sisa seluruh aset", initial - sold]
-  ].map(([label, amount]) => `<div class="sim-result"><span>${label}</span><strong>${units(amount)}</strong></div>`).join("");
 }
 
 async function submitForm(form, endpoint, messageSelector, successMessage, afterSuccess) {
@@ -387,9 +455,7 @@ $("#branch-form").addEventListener("submit", async (event) => {
 
 $("#asset-form").addEventListener("submit", async (event) => {
   event.preventDefault();
-  await submitForm(event.currentTarget, "/api/assets", "#asset-message", "Aset berhasil disimpan.", async () => {
-    await loadAssets();
-  });
+  await submitForm(event.currentTarget, "/api/assets", "#asset-message", "Aset berhasil disimpan.");
 });
 
 $("#auction-form").addEventListener("submit", async (event) => {
@@ -413,12 +479,11 @@ $("#asset-form [name=branchId]").addEventListener("focus", () => {
 $("#auction-form [name=branchId]").addEventListener("change", populateAssetSelect);
 $("#sale-form [name=branchId]").addEventListener("change", populateAuctionSelect);
 $("#monitor-branch").addEventListener("change", loadMonitoring);
+$("#inventory-branch").addEventListener("change", renderInventory);
 $("#catalog-search").addEventListener("input", renderCatalog);
 $("#catalog-branch").addEventListener("change", renderCatalog);
 $("#catalog-refresh").addEventListener("click", loadCatalog);
 $("#report-refresh").addEventListener("click", loadReports);
-["#sim-initial", "#sim-auction", "#sim-sold"].forEach((selector) => $(selector).addEventListener("input", updateSimulation));
-
 $("#auction-form [name=auctionDate]").value = localDateValue();
 $("#sale-form [name=saleDate]").value = localDateValue();
 $("#today-label").textContent = new Date().toLocaleDateString("id-ID", {
