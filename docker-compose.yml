@@ -1,0 +1,19 @@
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: regional_assets
+      POSTGRES_USER: regional
+      POSTGRES_PASSWORD: regional_dev
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - regional-assets-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U regional -d regional_assets"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  regional-assets-data:

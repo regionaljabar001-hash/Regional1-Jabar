@@ -1,0 +1,68 @@
+const assert = require("node:assert/strict");
+const { after, test } = require("node:test");
+const { createApp } = require("../server/app");
+
+const branches = [{ id: "1", name: "Kantor Cabang Bekasi" }];
+const pool = {
+  async query(sql) {
+    if (sql.includes("FROM branches")) return { rows: branches };
+    if (sql.includes("WITH stock")) return { rows: [] };
+    throw new Error(`Unexpected query in test: ${sql}`);
+  }
+};
+
+const server = createApp({
+  pool,
+  pin: "regional-pin-123",
+  cookieSecret: "test-cookie-secret-that-is-long-enough-1234567890"
+}).listen(0, "127.0.0.1");
+const ready = new Promise((resolve) => server.once("listening", resolve));
+
+after(() => new Promise((resolve, reject) => {
+  server.close((error) => error ? reject(error) : resolve());
+}));
+
+test("public catalog is readable, while internal routes require the shared PIN", async () => {
+  await ready;
+  const origin = `http://127.0.0.1:${server.address().port}`;
+
+  const publicBranches = await fetch(`${origin}/api/public/branches`);
+  assert.equal(publicBranches.status, 200);
+  assert.deepEqual(await publicBranches.json(), branches);
+
+  const denied = await fetch(`${origin}/api/branches`);
+  assert.equal(denied.status, 401);
+
+  const rejectedLogin = await fetch(`${origin}/api/auth`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ pin: "wrong-pin" })
+  });
+  assert.equal(rejectedLogin.status, 401);
+
+  const login = await fetch(`${origin}/api/auth`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ pin: "regional-pin-123" })
+  });
+  assert.equal(login.status, 200);
+  const setCookie = login.headers.get("set-cookie");
+  assert.match(setCookie, /HttpOnly/);
+  assert.match(setCookie, /SameSite=Strict/);
+  const cookie = setCookie.split(";")[0];
+
+  const allowed = await fetch(`${origin}/api/branches`, { headers: { Cookie: cookie } });
+  assert.equal(allowed.status, 200);
+  assert.deepEqual(await allowed.json(), branches);
+});
+
+test("each menu item is a navigable link", async () => {
+  await ready;
+  const origin = `http://127.0.0.1:${server.address().port}`;
+  const response = await fetch(origin);
+  assert.equal(response.status, 200);
+  const html = await response.text();
+  const links = [...html.matchAll(/<a class="nav-item" data-view="([^"]+)" href="#([^"]+)"/g)];
+  assert.equal(links.length, 8);
+  for (const [, view, destination] of links) assert.equal(destination, view);
+});

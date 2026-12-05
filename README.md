@@ -1,1 +1,52 @@
-# Regional1-Jabar
+# Regional 01 Jabar
+
+Aplikasi monitoring aset cabang dan penjualan lelang dengan katalog publik baca-saja dan area internal berbagi PIN.
+
+## Menjalankan secara lokal
+
+Persyaratan: Node.js 20+ dan Docker Desktop.
+
+1. Salin `.env.example` menjadi `.env`.
+2. Isi `INTERNAL_PIN` dengan PIN minimal 6 karakter.
+3. Isi `COOKIE_SECRET` dengan secret acak minimal 32 karakter. Untuk membuatnya:
+
+   ```powershell
+   node -e "console.log(require('node:crypto').randomBytes(32).toString('base64url'))"
+   ```
+
+4. Jalankan PostgreSQL:
+
+   ```powershell
+   docker compose up -d db
+   ```
+
+5. Pasang dependensi dan jalankan aplikasi:
+
+   ```powershell
+   npm install
+   npm start
+   ```
+
+6. Buka `http://localhost:3000`.
+
+Tabel database dibuat saat server pertama kali berjalan. Daftar 17 cabang Regional 01 Jabar dimasukkan otomatis dan tidak diduplikasi saat restart.
+
+## Aturan stok
+
+- **Tersedia** = qty awal − qty yang benar-benar terjual.
+- **Belum dilelang** = qty awal − total qty yang masuk daftar lelang.
+- **Lelang belum terjual** = total qty lelang − qty yang terjual.
+- Barang yang didaftarkan ke lelang tidak mengurangi stok.
+- Hasil lelang dicatat bertahap sebagai transaksi penjualan; server menolak jumlah yang melebihi sisa daftar lelang.
+- Harga aset per unit, harga satuan lelang, harga total lelang, dan nilai penjualan dicatat manual.
+
+## Akses dan data
+
+- Katalog publik dapat dilihat tanpa PIN dan tidak menyediakan transaksi online.
+- Semua endpoint pengelolaan internal memerlukan sesi PIN bersama. PIN tidak membuat akun atau identitas per petugas.
+- Untuk deployment, gunakan HTTPS, secret yang kuat, database PostgreSQL terkelola, backup terjadwal, serta pembatasan jaringan/VPN jika halaman internal hanya boleh diakses petugas. Jangan gunakan konfigurasi pengembangan PostgreSQL pada produksi.
+- Foto barang saat ini berupa URL gambar, bukan unggahan file.
+
+## Validasi
+
+Jalankan tes yang tersedia dengan `npm test`.
