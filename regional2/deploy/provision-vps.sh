@@ -235,4 +235,9 @@ mv "$SUDOERS_TEMP" "$SUDOERS_FILE"
 
 python3 "$R2_PROVISION_DIR/nginx_route.py"
 
+printf 'regional2-jabar provisioning complete\n' > /etc/regional2-jabar.provisioned
+chmod 0644 /etc/regional2-jabar.provisioned
+printf 'temporary provisioning sudo pending cleanup\n' > /etc/regional2-jabar.provisioning-sudo-pending
+chmod 0644 /etc/regional2-jabar.provisioning-sudo-pending
+
 echo "Database, environment, service, dan route Nginx Regional 02 siap."

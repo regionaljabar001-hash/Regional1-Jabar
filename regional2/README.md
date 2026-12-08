@@ -39,7 +39,7 @@ Menu **Inventaris Aset** menyediakan template dan unggah CSV, hingga 500 aset pe
 
 ## Deployment
 
-Workflow `.github/workflows/deploy-regional2.yml` melakukan test, provisioning, dan deploy terpisah ke `/opt/regional2-jabar`. Atur secret GitHub Actions `REGIONAL2_INTERNAL_PIN` ke PIN Regional 02 yang berbeda dari `INTERNAL_PIN` di `/etc/regional1-jabar.env`. Akun SSH deploy memerlukan akses `sudo` non-interaktif sementara untuk membuat database PostgreSQL terpisah, file environment, service `regional2-jabar.service`, dan route HTTPS Nginx `/regional2/`. Workflow tidak mencetak nilai rahasia. Setelah deploy berhasil, hak admin sementara dapat dicabut.
+Workflow `.github/workflows/deploy-regional2.yml` melakukan test, provisioning, dan deploy terpisah ke `/opt/regional2-jabar`. Atur secret GitHub Actions `REGIONAL2_INTERNAL_PIN` ke PIN Regional 02 yang berbeda dari `INTERNAL_PIN` di `/etc/regional1-jabar.env`. Provisioning pertama membutuhkan akses Bash `sudo` non-interaktif sementara untuk membuat database PostgreSQL terpisah, file environment, service `regional2-jabar.service`, dan route HTTPS Nginx `/regional2/`. Setelah URL dan PIN terverifikasi, workflow menghapus aturan provisioning sementara dan menyisakan izin terbatas untuk restart/status service pada deploy berikutnya. Workflow tidak mencetak nilai rahasia.
 
 Jangan menyimpan kredensial produksi di repository.
 

@@ -86,19 +86,28 @@ jobs:
           : "${REGIONAL2_INTERNAL_PIN:?Secret REGIONAL2_INTERNAL_PIN belum diatur}"
           VPS_PORT="${VPS_PORT:-22}"
 
-          {
-            printf 'set -euo pipefail\n'
-            printf 'export REGIONAL2_INTERNAL_PIN=%q\n' "$REGIONAL2_INTERNAL_PIN"
-            printf 'export R2_PROVISION_DIR="$(mktemp -d /run/regional2-provision.XXXXXX)"\n'
-            printf "cat > \"\$R2_PROVISION_DIR/nginx_route.py\" <<'NGINX_ROUTE_PY'\n"
-            cat regional2/deploy/nginx_route.py
-            printf '\nNGINX_ROUTE_PY\n'
-            cat regional2/deploy/provision-vps.sh
-          } | ssh -i ~/.ssh/id_ed25519 \
+          if ssh -i ~/.ssh/id_ed25519 \
             -p "$VPS_PORT" \
             -o BatchMode=yes \
             -o StrictHostKeyChecking=yes \
-            "$VPS_USER@$VPS_HOST" 'sudo -n /bin/bash -s'
+            "$VPS_USER@$VPS_HOST" \
+            'test -f /etc/regional2-jabar.provisioned'; then
+            echo "Provisioning awal Regional 02 sudah tersedia; dilewati."
+          else
+              {
+                printf 'set -euo pipefail\n'
+                printf 'export REGIONAL2_INTERNAL_PIN=%q\n' "$REGIONAL2_INTERNAL_PIN"
+                printf 'export R2_PROVISION_DIR="$(mktemp -d /run/regional2-provision.XXXXXX)"\n'
+                printf "cat > \"\$R2_PROVISION_DIR/nginx_route.py\" <<'NGINX_ROUTE_PY'\n"
+                cat regional2/deploy/nginx_route.py
+                printf '\nNGINX_ROUTE_PY\n'
+                cat regional2/deploy/provision-vps.sh
+              } | ssh -i ~/.ssh/id_ed25519 \
+                -p "$VPS_PORT" \
+                -o BatchMode=yes \
+                -o StrictHostKeyChecking=yes \
+                "$VPS_USER@$VPS_HOST" 'sudo -n /bin/bash -s'
+          fi
 
       - name: Check VPS prerequisites
         env:
@@ -116,111 +125,10 @@ jobs:
             -p "$VPS_PORT" \
             -o BatchMode=yes \
             -o StrictHostKeyChecking=yes \
-            "$VPS_USER@$VPS_HOST" 'sudo -n /bin/bash -s' <<'REMOTE_SCRIPT'
-          set -euo pipefail
+            "$VPS_USER@$VPS_HOST" \
+            'test -r /etc/regional2-jabar.provisioned'
 
-          ENV_FILE=/etc/regional2-jabar.env
-          UNIT=regional2-jabar.service
-
-          echo "Memeriksa kemampuan provisioning VPS tanpa membaca rahasia..."
-          printf 'Pengguna deploy: '
-          id -un
-          if sudo -n -l >/dev/null 2>&1; then
-            echo "Sudo tersedia."
-          else
-            echo "Sudo tidak tersedia tanpa kata sandi."
-          fi
-          if sudo -n /bin/sh -c 'test "$(id -u)" -eq 0' >/dev/null 2>&1; then
-            echo "Hak admin penuh tersedia."
-          else
-            echo "Hak admin penuh belum tersedia."
-          fi
-          for command_name in psql docker nginx node npm python3; do
-            if command -v "$command_name" >/dev/null 2>&1; then
-              printf '%s: tersedia\n' "$command_name"
-            else
-              printf '%s: tidak tersedia\n' "$command_name"
-            fi
-          done
-          if sudo -n -u postgres /usr/bin/psql -d postgres -Atqc 'SELECT current_user' >/dev/null 2>&1; then
-            echo "Akses admin PostgreSQL tersedia."
-          else
-            echo "Akses admin PostgreSQL tidak tersedia."
-          fi
-          if command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
-            echo "Daemon Docker tersedia."
-          else
-            echo "Daemon Docker tidak tersedia."
-          fi
-          if sudo -n /usr/bin/systemctl show regional1-jabar.service \
-            -p FragmentPath -p User -p Group -p WorkingDirectory --no-pager >/dev/null 2>&1; then
-            echo "Service Regional 1 terdeteksi."
-          else
-            echo "Informasi service Regional 1 tidak dapat dibaca."
-          fi
-          if sudo -n /usr/sbin/nginx -T >/dev/null 2>&1; then
-            echo "Konfigurasi Nginx dapat diperiksa."
-          else
-            echo "Konfigurasi Nginx tidak dapat diperiksa."
-          fi
-
-          if [ ! -f "$ENV_FILE" ]; then
-            echo "Prasyarat belum siap: $ENV_FILE belum ada."
-            exit 1
-          fi
-
-          for variable in DATABASE_URL REGIONAL2_INTERNAL_PIN COOKIE_SECRET NODE_ENV PORT HOST APP_BASE_PATH; do
-            if ! grep -Eq "^${variable}=.+" "$ENV_FILE"; then
-              echo "Prasyarat belum siap: $variable belum diatur di $ENV_FILE."
-              exit 1
-            fi
-          done
-
-          grep -qx 'PORT=3011' "$ENV_FILE" || {
-            echo "Prasyarat belum siap: PORT harus 3011."
-            exit 1
-          }
-          grep -qx 'HOST=127.0.0.1' "$ENV_FILE" || {
-            echo "Prasyarat belum siap: HOST harus 127.0.0.1."
-            exit 1
-          }
-          grep -qx 'APP_BASE_PATH=/regional2' "$ENV_FILE" || {
-            echo "Prasyarat belum siap: APP_BASE_PATH harus /regional2."
-            exit 1
-          }
-          grep -qx 'NODE_ENV=production' "$ENV_FILE" || {
-            echo "Prasyarat belum siap: NODE_ENV harus production."
-            exit 1
-          }
-
-          sudo -n /usr/bin/systemctl cat "$UNIT" >/dev/null || {
-            echo "Prasyarat belum siap: $UNIT belum tersedia."
-            exit 1
-          }
-          sudo -n /usr/bin/systemctl cat "$UNIT" | grep -Fq 'EnvironmentFile=/etc/regional2-jabar.env' || {
-            echo "Prasyarat belum siap: service tidak membaca $ENV_FILE."
-            exit 1
-          }
-          sudo -n /usr/bin/systemctl cat "$UNIT" | grep -Fq 'WorkingDirectory=/opt/regional2-jabar/app' || {
-            echo "Prasyarat belum siap: WorkingDirectory service harus /opt/regional2-jabar/app."
-            exit 1
-          }
-
-          NGINX_CONFIG="$(sudo -n /usr/sbin/nginx -T 2>/dev/null)" || {
-            echo "Prasyarat belum siap: Nginx tidak dapat diperiksa dengan sudo."
-            exit 1
-          }
-          printf '%s\n' "$NGINX_CONFIG" | grep -Fq 'location /regional2/' || {
-            echo "Prasyarat belum siap: Nginx belum memiliki location /regional2/."
-            exit 1
-          }
-          printf '%s\n' "$NGINX_CONFIG" | grep -Fq 'proxy_pass http://127.0.0.1:3011/' || {
-            echo "Prasyarat belum siap: proxy Nginx harus menuju 127.0.0.1:3011/."
-            exit 1
-          }
-
-          echo "Prasyarat VPS Regional 02 tersedia."
-          REMOTE_SCRIPT
+          echo "Penanda provisioning Regional 02 tersedia."
 
       - name: Upload Application
         env:
@@ -368,3 +276,28 @@ jobs:
           grep -Eiq '^set-cookie: regional02_internal=.*; path=/regional2;.*httponly;.*samesite=strict;.*secure' "$RESPONSE_DIR/auth.headers"
 
           echo "URL Regional 02, katalog publik, proteksi PIN, dan cookie produksi terverifikasi."
+
+      - name: Remove temporary provisioning sudo
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          VPS_PORT: ${{ secrets.VPS_PORT }}
+        run: |
+          set -euo pipefail
+
+          VPS_PORT="${VPS_PORT:-22}"
+          SSH_OPTIONS=(-i ~/.ssh/id_ed25519 -p "$VPS_PORT" -o BatchMode=yes -o StrictHostKeyChecking=yes)
+
+          PENDING_CLEANUP="$(ssh "${SSH_OPTIONS[@]}" "$VPS_USER@$VPS_HOST" \
+            'if [ -r /etc/regional2-jabar.provisioning-sudo-pending ]; then echo yes; else echo no; fi')"
+          if [ "$PENDING_CLEANUP" = yes ]; then
+            ssh "${SSH_OPTIONS[@]}" "$VPS_USER@$VPS_HOST" 'sudo -n /bin/bash -s' <<'REMOTE_SCRIPT'
+          set -euo pipefail
+          rm -f /etc/sudoers.d/regional2-deploy
+          rm -f /etc/regional2-jabar.provisioning-sudo-pending
+          visudo -c
+          echo "Hak sudo provisioning sementara telah dicabut."
+          REMOTE_SCRIPT
+          else
+            echo "Tidak ada akses sudo provisioning sementara untuk dicabut."
+          fi
