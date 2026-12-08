@@ -160,7 +160,7 @@ jobs:
 
           rsync -az --delete \
             -e "ssh -i ~/.ssh/id_ed25519 -p $VPS_PORT -o BatchMode=yes -o StrictHostKeyChecking=yes" \
-            ../shared/ "$VPS_USER@$VPS_HOST:$RELEASE/shared/"
+            shared/ "$VPS_USER@$VPS_HOST:$RELEASE/shared/"
 
       - name: Activate Release and Rollback
         env:
