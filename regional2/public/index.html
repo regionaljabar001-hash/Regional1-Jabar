@@ -100,7 +100,7 @@
             <label>Cabang<select name="branchId" class="branch-select" required></select></label>
             <label>Kode barang (otomatis)<input name="code" maxlength="80" placeholder="Dibuat otomatis saat disimpan" readonly aria-readonly="true"><small class="muted">Kode dibuat otomatis setelah aset disimpan.</small></label>
             <label class="span-2">Nama barang<input name="name" maxlength="160" required></label>
-            <label>Kategori<input name="category" maxlength="100" placeholder="Contoh: Furniture" required></label>
+            <label>Kategori<select name="category" required><option value="">Pilih kategori</option><option>Inventaris Kantor</option><option>Perlengkapan Tidur</option><option>Elektronik</option><option>Furniture</option><option>Keamanan</option><option>Peralatan Dapur</option></select></label>
             <label>Unggah foto<input name="photo" type="file" accept="image/jpeg,image/png,image/webp"><small class="muted">JPG, PNG, atau WebP. Foto dikompres otomatis.</small></label>
             <label>Qty awal<input name="quantityInitial" type="number" min="1" step="1" required></label>
             <label>Nilai aset per unit (Rp)<input name="assetValuePerUnit" type="number" min="0" step="0.01" value="0" required></label>

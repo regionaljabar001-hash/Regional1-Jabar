@@ -216,6 +216,10 @@ test("Regional 01 remains available through its dashboard route", async () => {
   assert.match(assetPage, /id="asset-form"/);
   assert.match(assetPage, /name="code"[^>]*readonly/);
   assert.doesNotMatch(assetPage.match(/name="code"[^>]*>/)?.[0] || "", /required/);
+  assert.match(assetPage, /<select name="category" required>/);
+  for (const category of ["Inventaris Kantor", "Perlengkapan Tidur", "Elektronik", "Furniture", "Keamanan", "Peralatan Dapur"]) {
+    assert.ok(assetPage.includes(`<option>${category}</option>`));
+  }
   assert.match(assetPage, /name="photo" type="file" accept="image\/jpeg,image\/png,image\/webp"/);
   assert.doesNotMatch(assetPage, /Foto \(URL\)/);
   assert.doesNotMatch(assetPage, /id="asset-table"/);
