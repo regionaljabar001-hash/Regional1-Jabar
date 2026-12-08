@@ -26,7 +26,7 @@ for command_name in python3 nginx systemctl psql createdb openssl; do
   fi
 done
 
-if [[ ! -x "$R2_PROVISION_DIR/nginx_route.py" ]]; then
+if [[ ! -f "$R2_PROVISION_DIR/nginx_route.py" ]]; then
   echo "Helper konfigurasi Nginx tidak tersedia."
   exit 1
 fi
