@@ -1,3 +1,8 @@
+const fs = require("node:fs/promises");
+const path = require("node:path");
+
+const LOGO_PATH = path.join(__dirname, "cms-maju-logo.jpg");
+
 function escapeXml(value) {
   return String(value ?? "").replace(/[&<>"']/g, (character) => ({
     "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&apos;"
@@ -75,8 +80,11 @@ function excelCell(value, reference, style = 0, numberStyle = 3) {
 
 async function createSoldAssetsExcel(report, metadata, JSZipImplementation) {
   const rows = [
-    { values: ["CMS MAJU SEJAHTERA"], style: 6 },
-    { values: ["FORM LAPORAN ASET CABANG TERJUAL"], style: 7 },
+    { values: [] },
+    { values: [] },
+    { values: [] },
+    { values: [] },
+    { values: ["FORM LAPORAN ASET CABANG TERJUAL"], style: 6 },
     { values: [metadata.region] },
     { values: [`Periode laporan: ${metadata.period}`] },
     { values: [`Cabang: ${metadata.branchLabel}`] },
@@ -104,14 +112,14 @@ async function createSoldAssetsExcel(report, metadata, JSZipImplementation) {
   const merges = [];
   const xmlRows = rows.map((row, rowIndex) => {
     const rowNumber = rowIndex + 1;
-    if (rowIndex < 7) merges.push(`A${rowNumber}:D${rowNumber}`);
+    if (rowIndex >= 4 && rowIndex < 10) merges.push(`A${rowNumber}:D${rowNumber}`);
     const cells = row.values.map((value, columnIndex) =>
       excelCell(value, `${"ABCD"[columnIndex]}${rowNumber}`, row.style || 0, row.numberStyle || 3)
     ).join("");
     return `<row r="${rowNumber}">${cells}</row>`;
   }).join("");
   const worksheet = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
   <dimension ref="A1:D${rows.length}"/>
   <sheetViews><sheetView workbookViewId="0"/></sheetViews>
   <sheetFormatPr defaultRowHeight="20"/>
@@ -120,15 +128,19 @@ async function createSoldAssetsExcel(report, metadata, JSZipImplementation) {
   <mergeCells count="${merges.length}">${merges.map((merge) => `<mergeCell ref="${merge}"/>`).join("")}</mergeCells>
   <pageMargins left="0.3" right="0.3" top="0.5" bottom="0.5" header="0.2" footer="0.2"/>
   <pageSetup orientation="landscape" paperSize="9" fitToWidth="1" fitToHeight="0"/>
+  <drawing r:id="rId1"/>
 </worksheet>`;
   const zip = new JSZipImplementation();
+  const logo = await fs.readFile(LOGO_PATH);
   zip.file("[Content_Types].xml", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
   <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
   <Default Extension="xml" ContentType="application/xml"/>
+  <Default Extension="jpg" ContentType="image/jpeg"/>
   <Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>
   <Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>
   <Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>
+  <Override PartName="/xl/drawings/drawing1.xml" ContentType="application/vnd.openxmlformats-officedocument.drawing+xml"/>
 </Types>`);
   zip.file("_rels/.rels", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
@@ -163,25 +175,63 @@ async function createSoldAssetsExcel(report, metadata, JSZipImplementation) {
     <border><left style="thin"><color rgb="FFB7C8BD"/></left><right style="thin"><color rgb="FFB7C8BD"/></right><top style="thin"><color rgb="FFB7C8BD"/></top><bottom style="thin"><color rgb="FFB7C8BD"/></bottom><diagonal/></border>
   </borders>
   <cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
-  <cellXfs count="8">
+  <cellXfs count="7">
     <xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>
     <xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/>
     <xf numFmtId="0" fontId="2" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1"/>
     <xf numFmtId="165" fontId="0" fillId="0" borderId="1" xfId="0" applyNumberFormat="1" applyBorder="1"/>
     <xf numFmtId="0" fontId="3" fillId="3" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1"/>
     <xf numFmtId="165" fontId="3" fillId="3" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyNumberFormat="1"/>
-    <xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"><alignment horizontal="right"/></xf>
     <xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"><alignment horizontal="center"/></xf>
   </cellXfs>
   <cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>
 </styleSheet>`);
   zip.file("xl/worksheets/sheet1.xml", worksheet);
+  zip.file("xl/worksheets/_rels/sheet1.xml.rels", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/drawing" Target="../drawings/drawing1.xml"/>
+</Relationships>`);
+  zip.file("xl/drawings/drawing1.xml", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<xdr:wsDr xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture">
+  <xdr:oneCellAnchor>
+    <xdr:from><xdr:col>0</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>0</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from>
+    <xdr:ext cx="1016000" cy="1016000"/>
+    <xdr:pic>
+      <xdr:nvPicPr><xdr:cNvPr id="1" name="CMS Maju Sejahtera"/><xdr:cNvPicPr><a:picLocks noChangeAspect="1"/></xdr:cNvPicPr></xdr:nvPicPr>
+      <xdr:blipFill><a:blip r:embed="rId1"/><a:stretch><a:fillRect/></a:stretch></xdr:blipFill>
+      <xdr:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="1016000" cy="1016000"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr>
+    </xdr:pic>
+    <xdr:clientData/>
+  </xdr:oneCellAnchor>
+</xdr:wsDr>`);
+  zip.file("xl/drawings/_rels/drawing1.xml.rels", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/cms-maju-logo.jpg"/>
+</Relationships>`);
+  zip.file("xl/media/cms-maju-logo.jpg", logo);
   return zip.generateAsync({ type: "nodebuffer", compression: "DEFLATE" });
 }
 
 function wordParagraph(text, { align = "left", bold = false, size = 22, color = "1D2B27" } = {}) {
   const formatting = `${bold ? "<w:b/>" : ""}<w:color w:val="${color}"/><w:sz w:val="${size}"/>`;
   return `<w:p><w:pPr><w:jc w:val="${align}"/></w:pPr><w:r><w:rPr>${formatting}</w:rPr><w:t xml:space="preserve">${escapeXml(text)}</w:t></w:r></w:p>`;
+}
+
+function wordLogoParagraph() {
+  return `<w:p><w:pPr><w:jc w:val="left"/></w:pPr><w:r><w:drawing>
+    <wp:inline distT="0" distB="0" distL="0" distR="0">
+      <wp:extent cx="1000000" cy="1000000"/>
+      <wp:docPr id="1" name="CMS Maju Sejahtera"/>
+      <wp:cNvGraphicFramePr><a:graphicFrameLocks noChangeAspect="1"/></wp:cNvGraphicFramePr>
+      <a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">
+        <pic:pic>
+          <pic:nvPicPr><pic:cNvPr id="0" name="cms-maju-logo.jpg"/><pic:cNvPicPr><a:picLocks noChangeAspect="1"/></pic:cNvPicPr></pic:nvPicPr>
+          <pic:blipFill><a:blip r:embed="rId1"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>
+          <pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="1000000" cy="1000000"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr>
+        </pic:pic>
+      </a:graphicData></a:graphic>
+    </wp:inline>
+  </w:drawing></w:r></w:p>`;
 }
 
 function wordCell(text, width, { align = "left", bold = false, fill = null, size = 20 } = {}) {
@@ -230,10 +280,11 @@ async function createSoldAssetsWord(report, metadata, JSZipImplementation) {
       ${wordParagraph(person.role, { align: "center", size: 18 })}
     </w:tc>`
   ).join("");
+  const logo = await fs.readFile(LOGO_PATH);
   const documentXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture">
   <w:body>
-    ${wordParagraph("CMS MAJU SEJAHTERA", { align: "right", bold: true, size: 26, color: "176B50" })}
+    ${wordLogoParagraph()}
     ${wordParagraph("FORM LAPORAN ASET CABANG TERJUAL", { align: "center", bold: true, size: 30 })}
     ${wordParagraph(metadata.region, { align: "center", bold: true, size: 24, color: "176B50" })}
     ${wordParagraph(`Periode laporan: ${metadata.period}`)}
@@ -254,13 +305,19 @@ async function createSoldAssetsWord(report, metadata, JSZipImplementation) {
 <Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
   <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
   <Default Extension="xml" ContentType="application/xml"/>
+  <Default Extension="jpg" ContentType="image/jpeg"/>
   <Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>
 </Types>`);
   zip.file("_rels/.rels", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
   <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>
 </Relationships>`);
+  zip.file("word/_rels/document.xml.rels", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/cms-maju-logo.jpg"/>
+</Relationships>`);
   zip.file("word/document.xml", documentXml);
+  zip.file("word/media/cms-maju-logo.jpg", logo);
   return zip.generateAsync({ type: "nodebuffer", compression: "DEFLATE" });
 }
 
@@ -278,11 +335,7 @@ async function createSoldAssetsPdf(report, metadata, PDFDocumentImplementation) 
     const tableWidth = pageWidth - left * 2;
     const columns = [42, 250, 160, tableWidth - 452];
     const drawLogo = () => {
-      document.roundedRect(pageWidth - 190, 32, 38, 34, 5).fill("#176b50");
-      document.fillColor("#ffffff").font("Helvetica-Bold").fontSize(8).text("CMS", pageWidth - 186, 45, { width: 30, align: "center" });
-      document.fillColor("#176b50").font("Helvetica-Bold").fontSize(10).text("CMS MAJU", pageWidth - 145, 38);
-      document.font("Helvetica").fontSize(8).text("SEJAHTERA", pageWidth - 145, 52);
-      document.fillColor("#1d2b27");
+      document.image(LOGO_PATH, left, 20, { fit: [90, 80], align: "center", valign: "center" });
     };
     const drawTableHeader = (top) => {
       const height = 25;

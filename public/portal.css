@@ -318,12 +318,9 @@ h1 span { color: #176b50; }
 .report-actions button:hover { background: #edf7f0; }
 .report-actions button:disabled { cursor: wait; opacity: .6; }
 .report-document { border: 1px solid #e2eae5; padding: 28px; }
-.report-document-header { position: relative; text-align: center; }
-.report-logo { align-items: center; color: #176b50; display: flex; gap: 8px; position: absolute; right: 0; text-align: left; top: 0; }
-.report-logo > span { align-items: center; background: #176b50; border-radius: 7px; color: #fff; display: inline-flex; font-size: 10px; font-weight: 800; height: 34px; justify-content: center; width: 38px; }
-.report-logo strong { font-size: 10px; letter-spacing: .4px; }
-.report-logo small { display: block; font-size: 8px; margin-top: 2px; }
-.report-document-header h2 { font-size: 21px; margin: 0 150px 8px; padding-top: 20px; }
+.report-document-header { min-height: 112px; padding-left: 120px; position: relative; text-align: center; }
+.report-logo { height: 100px; left: 0; object-fit: contain; position: absolute; top: 0; width: 100px; }
+.report-document-header h2 { font-size: 21px; margin: 0 0 8px; padding-top: 10px; }
 .report-document-header > strong { color: #176b50; display: block; font-size: 15px; }
 .report-document-header p { font-size: 12px; margin: 8px 0 0; text-align: left; }
 .report-updated { color: #71807a; font-size: 11px; margin: 12px 0 0; }
@@ -355,7 +352,9 @@ h1 span { color: #176b50; }
   .report-date-fields, .report-totals, .report-region-options { grid-template-columns: 1fr; }
   .report-submit { width: 100%; }
   .report-document { padding: 18px 12px; }
-  .report-document-header h2 { font-size: 17px; margin: 46px 0 8px; }
+  .report-document-header { min-height: 100px; padding-left: 88px; }
+  .report-logo { height: 78px; width: 78px; }
+  .report-document-header h2 { font-size: 16px; margin: 0 0 8px; padding-top: 5px; }
   .report-signatures { gap: 10px; }
   .report-signature { font-size: 9px; }
 }
@@ -375,7 +374,8 @@ h1 span { color: #176b50; }
   .report-view, .report-panel { border: 0; box-shadow: none; margin: 0; max-width: none; padding: 0; }
   #report-detail-view, #sold-assets-report-results { display: block !important; }
   .report-document { border: 0; padding: 0; }
-  .report-document-header h2 { margin: 0 170px 8px; }
+  .report-document-header { padding-left: 120px; }
+  .report-document-header h2 { margin: 0 0 8px; padding-top: 10px; }
   .report-document-header p { margin-top: 5px; }
   .report-totals { margin: 12px 0; }
   .report-totals article { background: #fff; border: 0; padding: 4px 0; }

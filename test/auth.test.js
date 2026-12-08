@@ -120,8 +120,19 @@ test("the main URL shows the regional dashboard selector", async () => {
   assert.match(html, /id="open-sold-assets-menu"/);
   assert.match(html, /data-report-region="regional1"/);
   assert.match(html, /data-report-region="regional2"/);
+  assert.match(html, /src="\/assets\/cms-maju-logo\.jpg"/);
   assert.match(html, /Download Word/);
   assert.match(html, /PIN dikelola terpisah/);
+});
+
+test("the supplied CMS logo is served to the report template", async () => {
+  await ready;
+  const origin = `http://127.0.0.1:${server.address().port}`;
+  const response = await fetch(`${origin}/assets/cms-maju-logo.jpg`);
+  assert.equal(response.status, 200);
+  assert.match(response.headers.get("content-type"), /image\/jpeg/);
+  const image = Buffer.from(await response.arrayBuffer());
+  assert.deepEqual(image, fs.readFileSync(path.join(__dirname, "..", "shared", "cms-maju-logo.jpg")));
 });
 
 test("sold-asset reports require the Regional 1 session and only query the Regional 1 database", async () => {
@@ -172,12 +183,16 @@ test("sold-asset reports export valid PDF, Excel, and Word documents", async () 
   assert.equal(excel.status, 200);
   const excelZip = await JSZip.loadAsync(await excel.arrayBuffer());
   assert.ok(excelZip.file("xl/worksheets/sheet1.xml"));
+  assert.ok(excelZip.file("xl/media/cms-maju-logo.jpg"));
+  assert.ok(excelZip.file("xl/drawings/drawing1.xml"));
 
   const word = await fetch(`${origin}/api/reports/sold-assets.docx`, { headers: { Cookie: cookie } });
   assert.equal(word.status, 200);
   const wordZip = await JSZip.loadAsync(await word.arrayBuffer());
   const wordDocument = await wordZip.file("word/document.xml").async("string");
   assert.match(wordDocument, /FORM LAPORAN ASET CABANG TERJUAL/);
+  assert.match(wordDocument, /r:embed="rId1"/);
+  assert.ok(wordZip.file("word/media/cms-maju-logo.jpg"));
   assert.doesNotMatch(wordDocument, /\bTTD\b/);
 });
 

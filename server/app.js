@@ -985,6 +985,9 @@ function createApp({
     immutable: true,
     maxAge: "1y"
   }));
+  app.get("/assets/cms-maju-logo.jpg", (_req, res) => {
+    res.sendFile(path.join(__dirname, "..", "shared", "cms-maju-logo.jpg"));
+  });
   app.use("/api", (_req, res) => res.status(404).json({ error: "Endpoint tidak ditemukan." }));
   app.get("/", (_req, res) => {
     res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");
