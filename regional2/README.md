@@ -33,6 +33,10 @@ Persyaratan: Node.js 20+ dan Docker Desktop.
 Tabel database dibuat saat server pertama kali berjalan. Database baru tidak diisi dengan cabang atau data Regional 01. Tambahkan cabang Regional 02 melalui menu **Data Cabang** setelah masuk ke area internal.
 Untuk akses lokal langsung di port 3011, biarkan `APP_BASE_PATH` kosong. Di VPS, isi `/regional2` karena aplikasi diakses melalui reverse proxy.
 
+## Input aset massal
+
+Menu **Inventaris Aset** menyediakan template dan unggah CSV, hingga 500 aset per proses. Isi cabang dengan nama yang sudah terdaftar; unggahan bersifat transaksional sehingga semua baris dibatalkan bila ada data yang tidak valid atau kode barang duplikat. CSV dipisahkan koma atau titik koma; gunakan titik sebagai desimal untuk pemisah koma dan koma sebagai desimal untuk pemisah titik koma.
+
 ## Deployment
 
 Workflow `.github/workflows/deploy-regional2.yml` melakukan test dan deploy terpisah ke `/opt/regional2-jabar`. Sebelum deploy pertama, siapkan di VPS:
@@ -55,7 +59,7 @@ Workflow memeriksa prasyarat ini tanpa mencetak nilai rahasia dan berhenti jika 
 ## Akses dan data
 
 - Katalog publik dapat dilihat tanpa PIN dan tidak menyediakan transaksi online.
-- Semua endpoint pengelolaan internal memerlukan sesi PIN bersama yang berlaku selama 30 hari. PIN tidak membuat akun atau identitas per petugas.
+- Semua endpoint pengelolaan internal memerlukan sesi PIN bersama yang berlaku selama 5 bulan kalender sejak login. PIN tidak membuat akun atau identitas per petugas.
 - Untuk deployment, gunakan HTTPS, secret yang kuat, database PostgreSQL terkelola, backup terjadwal, serta pembatasan jaringan/VPN jika halaman internal hanya boleh diakses petugas. Jangan gunakan konfigurasi pengembangan PostgreSQL pada produksi.
 - Foto barang saat ini berupa URL gambar, bukan unggahan file.
 

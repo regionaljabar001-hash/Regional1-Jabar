@@ -1,6 +1,6 @@
 const assert = require("node:assert/strict");
 const { after, test } = require("node:test");
-const { createApp } = require("../server/app");
+const { addCalendarMonths, createApp } = require("../server/app");
 
 const branches = [{ id: "1", name: "Kantor Cabang Bekasi" }];
 const pool = {
@@ -23,7 +23,7 @@ after(() => new Promise((resolve, reject) => {
   server.close((error) => error ? reject(error) : resolve());
 }));
 
-test("public catalog is readable, while internal routes require the shared PIN", async () => {
+test("public catalog is readable and the internal PIN session lasts five calendar months", async () => {
   await ready;
   const origin = `http://127.0.0.1:${server.address().port}`;
 
@@ -41,6 +41,7 @@ test("public catalog is readable, while internal routes require the shared PIN",
   });
   assert.equal(rejectedLogin.status, 401);
 
+  const loginStartedAt = Date.now();
   const login = await fetch(`${origin}/api/auth`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -52,16 +53,23 @@ test("public catalog is readable, while internal routes require the shared PIN",
   assert.match(setCookie, /Path=\/regional2/);
   assert.match(setCookie, /HttpOnly/);
   assert.match(setCookie, /SameSite=Strict/);
-  assert.match(setCookie, /Max-Age=2592000(?:;|$)/);
   const cookie = setCookie.split(";")[0];
   const expires = Number(decodeURIComponent(cookie.split("=")[1]).split(".")[0]);
-  const remaining = expires - Math.floor(Date.now() / 1000);
-  assert.ok(remaining >= 30 * 24 * 60 * 60 - 1);
-  assert.ok(remaining <= 30 * 24 * 60 * 60);
+  const expectedExpiry = Math.floor(addCalendarMonths(new Date(loginStartedAt), 5).getTime() / 1000);
+  const maxAge = Number(setCookie.match(/Max-Age=(\d+)/)[1]);
+  assert.ok(Math.abs(expires - expectedExpiry) <= 1);
+  assert.ok(Math.abs(maxAge - (expires - Math.floor(loginStartedAt / 1000))) <= 1);
 
   const allowed = await fetch(`${origin}/api/branches`, { headers: { Cookie: cookie } });
   assert.equal(allowed.status, 200);
   assert.deepEqual(await allowed.json(), branches);
+});
+
+test("calendar month expiry clamps to the last day of shorter months", () => {
+  assert.equal(
+    addCalendarMonths(new Date("2026-01-31T12:00:00.000Z"), 5).toISOString(),
+    "2026-06-30T12:00:00.000Z"
+  );
 });
 
 test("each menu item is a navigable link", async () => {
@@ -71,14 +79,16 @@ test("each menu item is a navigable link", async () => {
   assert.equal(response.status, 200);
   const html = await response.text();
   assert.match(html, /<h1>Masuk ke Regional2-Jabar<\/h1>/);
-  assert.match(html, /<meta name="app-base-path" content="\/regional2">/);
   assert.match(html, /href="styles\.css"/);
+  assert.match(html, /src="asset-csv\.js"/);
   assert.match(html, /src="app\.js"/);
   assert.match(html, /id="stock-stack"/);
   assert.doesNotMatch(html, /simulator|sim-initial|simulation-results/i);
   const assetPage = html.match(/<section class="page" data-page="assets" hidden>([\s\S]*?)<\/section>/)?.[1];
   const inventoryPage = html.match(/<section class="page" data-page="inventory-list" hidden>([\s\S]*?)<\/section>/)?.[1];
   assert.match(assetPage, /id="asset-form"/);
+  assert.match(assetPage, /id="asset-bulk-form"/);
+  assert.match(assetPage, /id="asset-bulk-template"/);
   assert.doesNotMatch(assetPage, /id="asset-table"/);
   assert.match(inventoryPage, /id="inventory-branch"/);
   assert.match(inventoryPage, /id="inventory-export-pdf"/);

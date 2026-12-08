@@ -1,6 +1,5 @@
 const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
-const APP_BASE_PATH = document.querySelector('meta[name="app-base-path"]')?.content || "";
 const state = { authenticated: false, branches: [], assets: [], auctions: [], toastTimer: null };
 const currency = new Intl.NumberFormat("id-ID", {
   style: "currency",
@@ -38,7 +37,7 @@ function localDateValue() {
 }
 
 async function api(url, options = {}) {
-  const response = await fetch(`${APP_BASE_PATH}${url}`, {
+  const response = await fetch(new URL(url.replace(/^\/+/, ""), document.baseURI), {
     ...options,
     headers: {
       ...(options.body ? { "Content-Type": "application/json" } : {}),
@@ -48,6 +47,18 @@ async function api(url, options = {}) {
   const data = response.status === 204 ? null : await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(data?.error || `Permintaan gagal (${response.status}).`);
   return data;
+}
+
+function downloadAssetCsvTemplate() {
+  const content = AssetCsv.createTemplate();
+  const url = URL.createObjectURL(new Blob([content], { type: "text/csv;charset=utf-8" }));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = "template-input-aset.csv";
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 function showToast(message, isError = false) {
@@ -248,7 +259,7 @@ async function exportInventoryXlsx() {
   const branchId = $("#inventory-branch").value;
   const query = branchId ? `?branch_id=${encodeURIComponent(branchId)}` : "";
   try {
-    const response = await fetch(`${APP_BASE_PATH}/api/assets/export.xlsx${query}`);
+    const response = await fetch(new URL(`api/assets/export.xlsx${query}`, document.baseURI));
     if (!response.ok) {
       const data = await response.json().catch(() => ({}));
       throw new Error(data.error || `Ekspor gagal (${response.status}).`);
@@ -556,6 +567,37 @@ $("#branch-form").addEventListener("submit", async (event) => {
 $("#asset-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   await submitForm(event.currentTarget, "/api/assets", "#asset-message", "Aset berhasil disimpan.");
+});
+
+$("#asset-bulk-template").addEventListener("click", downloadAssetCsvTemplate);
+
+$("#asset-bulk-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const file = form.elements.file.files[0];
+  const submitButton = form.querySelector('[type="submit"]');
+  const message = $("#asset-bulk-message");
+  setMessage(message, "");
+  submitButton.disabled = true;
+  try {
+    if (!file) throw new Error("Pilih file CSV terlebih dahulu.");
+    if (!file.name.toLowerCase().endsWith(".csv")) throw new Error("File harus berformat CSV.");
+    if (file.size > 700 * 1024) throw new Error("Ukuran file maksimal 700 KB.");
+    await loadBranchData();
+    const assets = AssetCsv.parseAssetCsv(await file.text(), state.branches);
+    const result = await api("/api/assets/bulk", {
+      method: "POST",
+      body: JSON.stringify({ assets })
+    });
+    const successMessage = `${numberFormat.format(result.imported)} aset berhasil diunggah.`;
+    setMessage(message, successMessage, true);
+    showToast(successMessage);
+    form.reset();
+  } catch (error) {
+    setMessage(message, error.message);
+  } finally {
+    submitButton.disabled = false;
+  }
 });
 
 $("#auction-form").addEventListener("submit", async (event) => {

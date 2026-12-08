@@ -4,9 +4,19 @@ const express = require("express");
 const JSZip = require("jszip");
 
 const SESSION_COOKIE = "regional02_internal";
-const SESSION_SECONDS = 30 * 24 * 60 * 60;
+const SESSION_MONTHS = 5;
 const PIN_SALT = "regional-02-jabar-internal-pin-v1";
 const INVENTORY_CONDITIONS = ["Baik", "Rusak ringan", "Rusak berat", "Lainnya"];
+
+function addCalendarMonths(value, months) {
+  const date = new Date(value);
+  const originalDay = date.getUTCDate();
+  date.setUTCDate(1);
+  date.setUTCMonth(date.getUTCMonth() + months);
+  const lastDay = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 0)).getUTCDate();
+  date.setUTCDate(Math.min(originalDay, lastDay));
+  return date;
+}
 
 async function getAssets(pool, branchId) {
   const values = branchId ? [branchId] : [];
@@ -356,10 +366,12 @@ function createApp({ pool, pin, cookieSecret, production = false, basePath = "" 
       return res.status(401).json({ error: "PIN tidak sesuai." });
     }
     failedAttempts.delete(ip);
-    const expires = String(Math.floor(now / 1000) + SESSION_SECONDS);
+    const expiresAt = addCalendarMonths(new Date(now), SESSION_MONTHS).getTime();
+    const expires = String(Math.floor(expiresAt / 1000));
+    const maxAge = Math.floor((expiresAt - now) / 1000);
     const token = `${expires}.${sign(expires)}`;
     res.setHeader("Set-Cookie",
-      `${SESSION_COOKIE}=${encodeURIComponent(token)}; Path=${basePath || "/"}; HttpOnly; SameSite=Strict; Max-Age=${SESSION_SECONDS}${production ? "; Secure" : ""}`);
+      `${SESSION_COOKIE}=${encodeURIComponent(token)}; Path=${basePath || "/"}; HttpOnly; SameSite=Strict; Max-Age=${maxAge}${production ? "; Secure" : ""}`);
     return res.json({ authenticated: true });
   });
 
@@ -509,6 +521,72 @@ function createApp({ pool, pin, cookieSecret, production = false, basePath = "" 
       asset.quantityInitial, asset.assetValuePerUnit, asset.condition, asset.notes
     ]);
     res.status(201).json(rows[0]);
+  }));
+
+  app.post("/api/assets/bulk", requireInternal, asyncRoute(async (req, res) => {
+    const rows = req.body && req.body.assets;
+    if (!Array.isArray(rows) || rows.length === 0) {
+      const error = new Error("Pilih setidaknya satu aset untuk diimpor.");
+      error.status = 400;
+      throw error;
+    }
+    if (rows.length > 500) {
+      const error = new Error("Maksimal 500 aset dapat diimpor dalam satu proses.");
+      error.status = 400;
+      throw error;
+    }
+
+    const assets = [];
+    for (const [index, row] of rows.entries()) {
+      if (!row || typeof row !== "object" || Array.isArray(row)) {
+        const error = new Error(`Baris ${index + 2}: data aset tidak valid.`);
+        error.status = 400;
+        throw error;
+      }
+      try {
+        assets.push(await getAssetFields(row));
+      } catch (error) {
+        error.message = `Baris ${index + 2}: ${error.message}`;
+        throw error;
+      }
+    }
+
+    const client = await pool.connect();
+    try {
+      await client.query("BEGIN");
+      for (const [index, asset] of assets.entries()) {
+        const branch = await client.query("SELECT id FROM branches WHERE id = $1", [asset.branchId]);
+        if (!branch.rows.length) {
+          const error = new Error(`Baris ${index + 2}: cabang tidak ditemukan.`);
+          error.status = 400;
+          throw error;
+        }
+        try {
+          await client.query(`
+            INSERT INTO assets (branch_id, code, name, category, photo_url, quantity_initial,
+                                asset_value_per_unit, condition, notes)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+          `, [
+            asset.branchId, asset.code, asset.name, asset.category, asset.photoUrl,
+            asset.quantityInitial, asset.assetValuePerUnit, asset.condition, asset.notes
+          ]);
+        } catch (error) {
+          if (error.code === "23505") {
+            const duplicate = new Error(`Baris ${index + 2}: kode barang sudah terdaftar di cabang ini.`);
+            duplicate.status = 409;
+            throw duplicate;
+          }
+          throw error;
+        }
+      }
+      await client.query("COMMIT");
+    } catch (error) {
+      await client.query("ROLLBACK");
+      throw error;
+    } finally {
+      client.release();
+    }
+    res.status(201).json({ imported: assets.length });
   }));
 
   app.put("/api/assets/:id", requireInternal, asyncRoute(async (req, res) => {
@@ -840,4 +918,4 @@ function createApp({ pool, pin, cookieSecret, production = false, basePath = "" 
   return app;
 }
 
-module.exports = { createApp };
+module.exports = { addCalendarMonths, createApp };

@@ -4,7 +4,6 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#153f35">
-  <meta name="app-base-path" content="/regional2">
   <title>Regional 02 Jabar | Monitoring Aset & Lelang</title>
   <link rel="stylesheet" href="styles.css">
 </head>
@@ -47,6 +46,7 @@
           <p class="eyebrow">AREA INTERNAL</p>
           <h1>Masuk ke Regional2-Jabar</h1>
           <p class="muted">Masukkan PIN bersama petugas untuk mengelola aset dan hasil lelang.</p>
+          <p class="muted">Sesi login berlaku selama 5 bulan kalender.</p>
           <form id="login-form" class="form-stack">
             <label>PIN internal
               <input name="pin" type="password" minlength="6" autocomplete="current-password" required>
@@ -107,6 +107,19 @@
             <label>Kondisi<select name="condition" required><option value="">Pilih kondisi</option><option>Baik</option><option>Rusak ringan</option><option>Rusak berat</option><option>Lainnya</option></select></label>
             <label class="span-2">Keterangan<textarea name="notes" rows="2"></textarea></label>
             <div class="span-2 form-footer"><p class="form-message" id="asset-message" aria-live="polite"></p><button class="button button-primary" type="submit">Simpan aset</button></div>
+          </form>
+        </div>
+        <div class="panel">
+          <div class="panel-heading">
+            <div><h2>Input banyak aset</h2><p class="muted">Unggah data aset sekaligus melalui file CSV.</p></div>
+            <button id="asset-bulk-template" class="button button-outline" type="button">Unduh template CSV</button>
+          </div>
+          <form id="asset-bulk-form" class="form-grid">
+            <label class="span-2">File CSV<input name="file" type="file" accept=".csv,text/csv" required></label>
+            <div class="span-2">
+              <p class="muted">Kolom: cabang, kode, nama, kategori, urlFoto, jumlahAwal, nilaiAsetPerUnit, kondisi, catatan. Nama cabang harus sudah terdaftar. Maksimal 500 baris per unggahan; jika satu baris tidak valid, seluruh unggahan dibatalkan.</p>
+              <div class="form-footer"><p class="form-message" id="asset-bulk-message" aria-live="polite"></p><button class="button button-primary" type="submit">Unggah aset</button></div>
+            </div>
           </form>
         </div>
       </section>
@@ -213,6 +226,7 @@
       <footer class="footer">Regional 02 Jabar <span>•</span> Sistem monitoring aset dan lelang</footer>
     </main>
   </div>
+  <script src="asset-csv.js" defer></script>
   <script src="app.js" defer></script>
 </body>
 </html>
