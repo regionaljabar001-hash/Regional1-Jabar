@@ -2,6 +2,13 @@
 
 Aplikasi monitoring aset cabang dan penjualan lelang dengan katalog publik baca-saja dan area internal berbagi PIN.
 
+URL utama menampilkan portal pemilihan dashboard:
+
+- `/regional1/` untuk Regional 01 Jabar.
+- `/regional2/` untuk Regional 02 Jabar.
+
+PIN internal dan data setiap regional tetap terpisah.
+
 ## Menjalankan secara lokal
 
 Persyaratan: Node.js 20+ dan Docker Desktop.

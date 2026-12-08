@@ -831,6 +831,15 @@ function createApp({ pool, pin, cookieSecret, production = false }) {
   }));
 
   app.use("/api", (_req, res) => res.status(404).json({ error: "Endpoint tidak ditemukan." }));
+  app.get("/", (_req, res) => {
+    res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");
+    res.sendFile(path.join(__dirname, "..", "public", "portal.html"));
+  });
+  app.get(/^\/regional1$/, (_req, res) => res.redirect(308, "/regional1/"));
+  app.get(/^\/regional1\/$/, (_req, res) => {
+    res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");
+    res.sendFile(path.join(__dirname, "..", "public", "index.html"));
+  });
   app.use(express.static(path.join(__dirname, "..", "public"), {
     etag: false,
     maxAge: 0,

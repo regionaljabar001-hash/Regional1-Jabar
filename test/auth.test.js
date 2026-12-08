@@ -61,10 +61,26 @@ test("public catalog is readable, while internal routes require the shared PIN",
   assert.deepEqual(await allowed.json(), branches);
 });
 
-test("each menu item is a navigable link", async () => {
+test("the main URL shows the regional dashboard selector", async () => {
   await ready;
   const origin = `http://127.0.0.1:${server.address().port}`;
   const response = await fetch(origin);
+  assert.equal(response.status, 200);
+  const html = await response.text();
+  assert.match(html, /<title>Dashboard Utama \| CMS Maju Regional Jabar<\/title>/);
+  assert.match(html, /href="\/regional1\/"/);
+  assert.match(html, /href="\/regional2\/"/);
+  assert.match(html, /PIN dikelola terpisah/);
+});
+
+test("Regional 01 remains available through its dashboard route", async () => {
+  await ready;
+  const origin = `http://127.0.0.1:${server.address().port}`;
+  const redirect = await fetch(`${origin}/regional1`, { redirect: "manual" });
+  assert.equal(redirect.status, 308);
+  assert.equal(redirect.headers.get("location"), "/regional1/");
+
+  const response = await fetch(`${origin}/regional1/`);
   assert.equal(response.status, 200);
   const html = await response.text();
   assert.match(html, /<h1>Masuk ke Regional1-Jabar<\/h1>/);
@@ -88,6 +104,7 @@ test("each menu item is a navigable link", async () => {
   const links = [...html.matchAll(/<a class="nav-item" data-view="([^"]+)" href="#([^"]+)"/g)];
   assert.equal(links.length, 9);
   for (const [, view, destination] of links) assert.equal(destination, view);
+  assert.match(html, /href="\/regional1\/"/);
 });
 
 test("Regional 1 does not serve its app under the Regional 2 URL", async () => {
