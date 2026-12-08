@@ -116,7 +116,7 @@ jobs:
             -p "$VPS_PORT" \
             -o BatchMode=yes \
             -o StrictHostKeyChecking=yes \
-            "$VPS_USER@$VPS_HOST" 'bash -s' <<'REMOTE_SCRIPT'
+            "$VPS_USER@$VPS_HOST" 'sudo -n /bin/bash -s' <<'REMOTE_SCRIPT'
           set -euo pipefail
 
           ENV_FILE=/etc/regional2-jabar.env

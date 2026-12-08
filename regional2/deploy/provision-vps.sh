@@ -225,6 +225,14 @@ mv "$UNIT_TEMP" "$UNIT_FILE"
 systemctl daemon-reload
 systemctl enable regional2-jabar.service >/dev/null
 
+SUDOERS_FILE=/etc/sudoers.d/regional2-jabar-deploy
+SUDOERS_TEMP="$(mktemp /etc/sudoers.d/regional2-jabar-deploy.XXXXXX)"
+printf '%s ALL=(root) NOPASSWD: /usr/bin/systemctl restart regional2-jabar.service, /usr/bin/systemctl status regional2-jabar.service\n' \
+  "$DEPLOY_USER" > "$SUDOERS_TEMP"
+chmod 0440 "$SUDOERS_TEMP"
+visudo -cf "$SUDOERS_TEMP"
+mv "$SUDOERS_TEMP" "$SUDOERS_FILE"
+
 python3 "$R2_PROVISION_DIR/nginx_route.py"
 
 echo "Database, environment, service, dan route Nginx Regional 02 siap."
