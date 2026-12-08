@@ -3,6 +3,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const express = require("express");
 const JSZip = require("jszip");
+const PDFDocument = require("pdfkit");
 const {
   createSoldAssetsExcel,
   createSoldAssetsPdf,
@@ -815,17 +816,17 @@ function createApp({
       pdf: {
         contentType: "application/pdf",
         extension: "pdf",
-        create: createSoldAssetsPdf
+        create: (report, metadata) => createSoldAssetsPdf(report, metadata, PDFDocument)
       },
       xlsx: {
         contentType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         extension: "xlsx",
-        create: createSoldAssetsExcel
+        create: (report, metadata) => createSoldAssetsExcel(report, metadata, JSZip)
       },
       docx: {
         contentType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
         extension: "docx",
-        create: createSoldAssetsWord
+        create: (report, metadata) => createSoldAssetsWord(report, metadata, JSZip)
       }
     };
     const selectedExport = exports[format];

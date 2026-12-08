@@ -1,6 +1,3 @@
-const PDFDocument = require("pdfkit");
-const JSZip = require("jszip");
-
 function escapeXml(value) {
   return String(value ?? "").replace(/[&<>"']/g, (character) => ({
     "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&apos;"
@@ -76,7 +73,7 @@ function excelCell(value, reference, style = 0, numberStyle = 3) {
   return `<c r="${reference}" s="${style}" t="inlineStr"><is><t xml:space="preserve">${escapeXml(value)}</t></is></c>`;
 }
 
-async function createSoldAssetsExcel(report, metadata) {
+async function createSoldAssetsExcel(report, metadata, JSZipImplementation) {
   const rows = [
     { values: ["CMS MAJU SEJAHTERA"], style: 6 },
     { values: ["FORM LAPORAN ASET CABANG TERJUAL"], style: 7 },
@@ -124,7 +121,7 @@ async function createSoldAssetsExcel(report, metadata) {
   <pageMargins left="0.3" right="0.3" top="0.5" bottom="0.5" header="0.2" footer="0.2"/>
   <pageSetup orientation="landscape" paperSize="9" fitToWidth="1" fitToHeight="0"/>
 </worksheet>`;
-  const zip = new JSZip();
+  const zip = new JSZipImplementation();
   zip.file("[Content_Types].xml", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
   <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
@@ -216,7 +213,7 @@ function wordTable(rows, widths, { header = false, total = false } = {}) {
   return `<w:tbl><w:tblPr><w:tblW w:w="0" w:type="auto"/>${borders}</w:tblPr><w:tblGrid>${grid}</w:tblGrid>${tableRows}</w:tbl>`;
 }
 
-async function createSoldAssetsWord(report, metadata) {
+async function createSoldAssetsWord(report, metadata, JSZipImplementation) {
   const tableRows = [["No.", "Cabang", "Tanggal Terjual", "Value Terjual (Rp)"]];
   report.rows.forEach((row, index) => tableRows.push([
     String(index + 1),
@@ -252,7 +249,7 @@ async function createSoldAssetsWord(report, metadata) {
     <w:sectPr><w:pgSz w:w="16840" w:h="11906" w:orient="landscape"/><w:pgMar w:top="720" w:right="720" w:bottom="720" w:left="720" w:header="360" w:footer="360" w:gutter="0"/></w:sectPr>
   </w:body>
 </w:document>`;
-  const zip = new JSZip();
+  const zip = new JSZipImplementation();
   zip.file("[Content_Types].xml", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
   <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
@@ -267,9 +264,9 @@ async function createSoldAssetsWord(report, metadata) {
   return zip.generateAsync({ type: "nodebuffer", compression: "DEFLATE" });
 }
 
-async function createSoldAssetsPdf(report, metadata) {
+async function createSoldAssetsPdf(report, metadata, PDFDocumentImplementation) {
   return new Promise((resolve, reject) => {
-    const document = new PDFDocument({ size: "A4", layout: "landscape", margin: 36 });
+    const document = new PDFDocumentImplementation({ size: "A4", layout: "landscape", margin: 36 });
     const chunks = [];
     document.on("data", (chunk) => chunks.push(chunk));
     document.on("end", () => resolve(Buffer.concat(chunks)));
