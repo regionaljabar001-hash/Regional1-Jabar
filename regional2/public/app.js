@@ -516,10 +516,11 @@ async function submitForm(form, endpoint, messageSelector, successMessage, after
       delete body.photo;
       if (photoInput.files[0]) body.photoData = await preparePhotoData(photoInput.files[0]);
     }
-    await api(endpoint, { method: "POST", body: JSON.stringify(body) });
+    const result = await api(endpoint, { method: "POST", body: JSON.stringify(body) });
     form.reset();
-    setMessage(message, successMessage, true);
-    showToast(successMessage);
+    const finalMessage = typeof successMessage === "function" ? successMessage(result) : successMessage;
+    setMessage(message, finalMessage, true);
+    showToast(finalMessage);
     if (afterSuccess) await afterSuccess();
   } catch (error) {
     setMessage(message, error.message);
@@ -620,7 +621,8 @@ $("#branch-form").addEventListener("submit", async (event) => {
 
 $("#asset-form").addEventListener("submit", async (event) => {
   event.preventDefault();
-  await submitForm(event.currentTarget, "/api/assets", "#asset-message", "Aset berhasil disimpan.");
+  await submitForm(event.currentTarget, "/api/assets", "#asset-message", (asset) =>
+    `Aset berhasil disimpan. Kode barang: ${asset.code}.`);
 });
 
 $("#asset-bulk-template").addEventListener("click", downloadAssetCsvTemplate);

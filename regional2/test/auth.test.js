@@ -8,6 +8,7 @@ const { addCalendarMonths, createApp } = require("../server/app");
 const branches = [{ id: "1", name: "Kantor Cabang Bekasi" }];
 const uploadDir = fs.mkdtempSync(path.join(os.tmpdir(), "regional2-photo-test-"));
 let insertedAssetValues;
+let insertedAssetSql;
 let salesQueryValues;
 let reportQueryValues;
 const reportRows = [{
@@ -43,8 +44,9 @@ const pool = {
     if (sql.includes("FROM branches")) return { rows: branches };
     if (sql.includes("WITH stock")) return { rows: [] };
     if (sql.includes("INSERT INTO assets")) {
+      insertedAssetSql = sql;
       insertedAssetValues = values;
-      return { rows: [{ photo_url: values[4] }] };
+      return { rows: [{ code: "AST-000001", photo_url: values[3] }] };
     }
     throw new Error(`Unexpected query in test: ${sql}`);
   }
@@ -165,6 +167,8 @@ test("each menu item is a navigable link", async () => {
   const assetPage = html.match(/<section class="page" data-page="assets" hidden>([\s\S]*?)<\/section>/)?.[1];
   const inventoryPage = html.match(/<section class="page" data-page="inventory-list" hidden>([\s\S]*?)<\/section>/)?.[1];
   assert.match(assetPage, /id="asset-form"/);
+  assert.match(assetPage, /name="code"[^>]*readonly/);
+  assert.doesNotMatch(assetPage.match(/name="code"[^>]*>/)?.[0] || "", /required/);
   assert.match(assetPage, /name="photo" type="file" accept="image\/jpeg,image\/png,image\/webp"/);
   assert.doesNotMatch(assetPage, /Foto \(URL\)/);
   assert.match(assetPage, /id="asset-bulk-form"/);
@@ -201,7 +205,7 @@ test("Regional 2 uploaded photos use the regional URL prefix", async () => {
     headers: { Cookie: cookie, "Content-Type": "application/json" },
     body: JSON.stringify({
       branchId: "1",
-      code: "UPLOAD-2",
+      code: "MANUAL-CODE-MUST-BE-IGNORED",
       name: "Aset foto",
       category: "Furniture",
       photoData: image.toString("base64"),
@@ -212,10 +216,29 @@ test("Regional 2 uploaded photos use the regional URL prefix", async () => {
   });
   assert.equal(response.status, 201);
   const asset = await response.json();
+  assert.equal(asset.code, "AST-000001");
+  assert.match(insertedAssetSql, /nextval\(pg_get_serial_sequence\('assets', 'id'\)::regclass\)/);
+  assert.match(insertedAssetSql, /'AST-' \|\| LPAD\(id::text, 6, '0'\)/);
+  assert.ok(!insertedAssetValues.includes("MANUAL-CODE-MUST-BE-IGNORED"));
   assert.match(asset.photo_url, /^\/regional2\/uploads\/[a-f0-9]{32}\.jpg$/);
-  assert.equal(insertedAssetValues[4], asset.photo_url);
+  assert.equal(insertedAssetValues[3], asset.photo_url);
 
   const uploadedPhoto = await fetch(`${origin}${asset.photo_url.replace("/regional2", "")}`);
   assert.equal(uploadedPhoto.status, 200);
   assert.deepEqual(Buffer.from(await uploadedPhoto.arrayBuffer()), image);
+
+  const withoutManualCode = await fetch(`${origin}/api/assets`, {
+    method: "POST",
+    headers: { Cookie: cookie, "Content-Type": "application/json" },
+    body: JSON.stringify({
+      branchId: "1",
+      name: "Aset tanpa kode manual",
+      category: "Furniture",
+      quantityInitial: "1",
+      assetValuePerUnit: "0",
+      condition: "Baik"
+    })
+  });
+  assert.equal(withoutManualCode.status, 201);
+  assert.equal((await withoutManualCode.json()).code, "AST-000001");
 });

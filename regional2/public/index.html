@@ -95,10 +95,10 @@
       <section class="page" data-page="assets" hidden>
         <div class="page-heading"><div><p class="eyebrow">DATA BARANG</p><h1>Inventaris Aset</h1><p class="muted">Catat jumlah awal dan nilai aset untuk setiap cabang.</p></div></div>
         <div class="panel">
-          <div class="panel-heading"><div><h2>Tambah aset</h2><p class="muted">Kode barang harus unik di cabang yang dipilih.</p></div></div>
+          <div class="panel-heading"><div><h2>Tambah aset</h2><p class="muted">Kode barang dibuat otomatis saat aset disimpan.</p></div></div>
           <form id="asset-form" class="form-grid">
             <label>Cabang<select name="branchId" class="branch-select" required></select></label>
-            <label>Kode barang<input name="code" maxlength="80" required></label>
+            <label>Kode barang (otomatis)<input name="code" maxlength="80" placeholder="Dibuat otomatis saat disimpan" readonly aria-readonly="true"><small class="muted">Kode dibuat otomatis setelah aset disimpan.</small></label>
             <label class="span-2">Nama barang<input name="name" maxlength="160" required></label>
             <label>Kategori<input name="category" maxlength="100" placeholder="Contoh: Furniture" required></label>
             <label>Unggah foto<input name="photo" type="file" accept="image/jpeg,image/png,image/webp"><small class="muted">JPG, PNG, atau WebP. Foto dikompres otomatis.</small></label>

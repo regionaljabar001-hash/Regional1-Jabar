@@ -355,10 +355,10 @@ function createApp({
     return date;
   }
 
-  async function getAssetFields(body) {
+  async function getAssetFields(body, { requireCode = true } = {}) {
     return {
       branchId: requireInteger(body.branchId, "Cabang", { minimum: 1 }),
-      code: requireValue(body.code, "Kode barang"),
+      code: requireCode ? requireValue(body.code, "Kode barang") : null,
       name: requireValue(body.name, "Nama barang"),
       category: requireValue(body.category, "Kategori"),
       photoUrl: String(body.photoUrl || "").trim(),
@@ -564,17 +564,21 @@ function createApp({
   }));
 
   app.post("/api/assets", requireInternal, asyncRoute(async (req, res) => {
-    const asset = await getAssetFields(req.body);
+    const asset = await getAssetFields(req.body, { requireCode: false });
     const uploadedPhoto = req.body.photoData ? await saveUploadedPhoto(req.body.photoData) : null;
     if (uploadedPhoto) asset.photoUrl = uploadedPhoto.photoUrl;
     try {
       const { rows } = await pool.query(`
-        INSERT INTO assets (branch_id, code, name, category, photo_url, quantity_initial,
+        WITH next_asset_id AS (
+          SELECT nextval(pg_get_serial_sequence('assets', 'id')::regclass) AS id
+        )
+        INSERT INTO assets (id, branch_id, code, name, category, photo_url, quantity_initial,
                             asset_value_per_unit, condition, notes)
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+        SELECT id, $1, 'AST-' || LPAD(id::text, 6, '0'), $2, $3, $4, $5, $6, $7, $8
+        FROM next_asset_id
         RETURNING *
       `, [
-        asset.branchId, asset.code, asset.name, asset.category, asset.photoUrl,
+        asset.branchId, asset.name, asset.category, asset.photoUrl,
         asset.quantityInitial, asset.assetValuePerUnit, asset.condition, asset.notes
       ]);
       res.status(201).json(rows[0]);
