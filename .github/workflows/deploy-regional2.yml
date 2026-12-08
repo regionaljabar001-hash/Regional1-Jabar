@@ -96,6 +96,11 @@ jobs:
           else
             echo "Sudo tidak tersedia tanpa kata sandi."
           fi
+          if sudo -n /bin/sh -c 'test "$(id -u)" -eq 0' >/dev/null 2>&1; then
+            echo "Hak admin penuh tersedia."
+          else
+            echo "Hak admin penuh belum tersedia."
+          fi
           for command_name in psql docker nginx node npm python3; do
             if command -v "$command_name" >/dev/null 2>&1; then
               printf '%s: tersedia\n' "$command_name"
