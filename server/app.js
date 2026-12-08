@@ -228,6 +228,12 @@ function createApp({ pool, pin, cookieSecret, production = false }) {
   const failedAttempts = new Map();
   app.disable("x-powered-by");
   app.use(express.json({ limit: "1mb" }));
+  app.use((req, res, next) => {
+    if (req.path === "/regional2" || req.path.startsWith("/regional2/")) {
+      return res.status(503).send("Regional 02 belum tersedia.");
+    }
+    return next();
+  });
 
   function sign(value) {
     return crypto.createHmac("sha256", cookieSecret).update(value).digest("base64url");

@@ -89,3 +89,11 @@ test("each menu item is a navigable link", async () => {
   assert.equal(links.length, 9);
   for (const [, view, destination] of links) assert.equal(destination, view);
 });
+
+test("Regional 1 does not serve its app under the Regional 2 URL", async () => {
+  await ready;
+  const origin = `http://127.0.0.1:${server.address().port}`;
+  const response = await fetch(`${origin}/regional2/`);
+  assert.equal(response.status, 503);
+  assert.equal(await response.text(), "Regional 02 belum tersedia.");
+});
