@@ -125,6 +125,12 @@ test("the main URL shows the regional dashboard selector", async () => {
   assert.match(html, /src="\/assets\/cms-maju-logo\.jpg"/);
   assert.match(html, /Download Word/);
   assert.match(html, /PIN dikelola terpisah/);
+
+  const portalScript = await fetch(`${origin}/portal.js`);
+  assert.equal(portalScript.status, 200);
+  const script = await portalScript.text();
+  assert.match(script, /\["II Yulianto", "Manager Ops"\]/);
+  assert.doesNotMatch(script, /\["Yulianto", "Manager Ops II"\]/);
 });
 
 test("the supplied CMS logo is served to the report template", async () => {

@@ -3,6 +3,7 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const { after, test } = require("node:test");
+const JSZip = require("jszip");
 const { addCalendarMonths, createApp } = require("../server/app");
 
 const branches = [{ id: "1", name: "Kantor Cabang Bekasi" }];
@@ -150,6 +151,16 @@ test("sold-asset reports require the Regional 2 session and only query the Regio
   assert.equal(data.branchLabel, "Kantor Cabang Bekasi");
   assert.deepEqual(data.totals, { transactionCount: 1, totalValue: "30000.00" });
   assert.equal(data.rows[0].sold_date, "2026-06-02");
+
+  const word = await fetch(`${origin}/api/reports/sold-assets.docx`, {
+    headers: { Cookie: cookie }
+  });
+  assert.equal(word.status, 200);
+  const wordZip = await JSZip.loadAsync(await word.arrayBuffer());
+  const document = await wordZip.file("word/document.xml").async("string");
+  assert.match(document, /II Yulianto/);
+  assert.match(document, /Manager Ops/);
+  assert.doesNotMatch(document, /Manager Ops II/);
 });
 
 test("each menu item is a navigable link", async () => {

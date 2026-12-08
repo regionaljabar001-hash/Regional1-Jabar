@@ -142,7 +142,7 @@ function renderReport(report) {
     ]
     : [
       ["Irwan", "Sales Supervisor"],
-      ["Yulianto", "Manager Ops II"],
+      ["II Yulianto", "Manager Ops"],
       ["Andi Oktora", "Regional Manager"]
     ]).map(([name, role]) => `
       <div class="report-signature">

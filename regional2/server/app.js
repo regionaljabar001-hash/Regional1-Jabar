@@ -883,7 +883,7 @@ function createApp({
     slug: "regional-2",
     signatories: [
       { name: "Irwan", role: "Sales Supervisor" },
-      { name: "Yulianto", role: "Manager Ops II" },
+      { name: "II Yulianto", role: "Manager Ops" },
       { name: "Andi Oktora", role: "Regional Manager" }
     ]
   };
