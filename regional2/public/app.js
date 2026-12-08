@@ -8,11 +8,60 @@ const currency = new Intl.NumberFormat("id-ID", {
 });
 const numberFormat = new Intl.NumberFormat("id-ID");
 const inventoryConditions = ["Baik", "Rusak ringan", "Rusak berat", "Lainnya"];
+const maxPhotoSize = 600 * 1024;
 
 function escapeHtml(value) {
   return String(value ?? "").replace(/[&<>"']/g, (character) => ({
     "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
   })[character]);
+}
+
+async function preparePhotoData(file) {
+  if (!["image/jpeg", "image/png", "image/webp"].includes(file.type)) {
+    throw new Error("Foto harus berformat JPG, PNG, atau WebP.");
+  }
+  if (file.size > 12 * 1024 * 1024) {
+    throw new Error("Ukuran foto maksimal 12 MB sebelum dikompres.");
+  }
+
+  const imageUrl = URL.createObjectURL(file);
+  try {
+    const image = new Image();
+    await new Promise((resolve, reject) => {
+      image.onload = resolve;
+      image.onerror = () => reject(new Error("Foto tidak dapat dibuka."));
+      image.src = imageUrl;
+    });
+
+    const longestSide = Math.max(image.naturalWidth, image.naturalHeight);
+    if (!longestSide) throw new Error("Foto tidak memiliki ukuran yang valid.");
+    let scale = Math.min(1, 1280 / longestSide);
+    const canvas = document.createElement("canvas");
+    const context = canvas.getContext("2d");
+    if (!context) throw new Error("Browser tidak dapat memproses foto.");
+
+    while (scale >= 0.25) {
+      canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
+      canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
+      context.fillStyle = "#fff";
+      context.fillRect(0, 0, canvas.width, canvas.height);
+      context.drawImage(image, 0, 0, canvas.width, canvas.height);
+      const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.82));
+      if (!blob) throw new Error("Foto gagal dikompres.");
+      if (blob.size <= maxPhotoSize) {
+        return await new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(String(reader.result).split(",")[1]);
+          reader.onerror = () => reject(new Error("Foto gagal dibaca."));
+          reader.readAsDataURL(blob);
+        });
+      }
+      scale *= 0.75;
+    }
+    throw new Error("Ukuran foto terlalu besar setelah dikompres.");
+  } finally {
+    URL.revokeObjectURL(imageUrl);
+  }
 }
 
 function money(value) {
@@ -462,6 +511,11 @@ async function submitForm(form, endpoint, messageSelector, successMessage, after
   submitButton.disabled = true;
   try {
     const body = Object.fromEntries(new FormData(form).entries());
+    const photoInput = form.querySelector('input[type="file"][name="photo"]');
+    if (photoInput) {
+      delete body.photo;
+      if (photoInput.files[0]) body.photoData = await preparePhotoData(photoInput.files[0]);
+    }
     await api(endpoint, { method: "POST", body: JSON.stringify(body) });
     form.reset();
     setMessage(message, successMessage, true);

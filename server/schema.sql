@@ -38,8 +38,14 @@ CREATE TABLE IF NOT EXISTS sales (
   total_price NUMERIC(14, 2) NOT NULL CHECK (total_price >= 0),
   sale_date DATE NOT NULL,
   notes TEXT NOT NULL DEFAULT '',
-  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+ALTER TABLE sales ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ;
+UPDATE sales SET updated_at = created_at WHERE updated_at IS NULL;
+ALTER TABLE sales ALTER COLUMN updated_at SET DEFAULT NOW();
+ALTER TABLE sales ALTER COLUMN updated_at SET NOT NULL;
 
 CREATE INDEX IF NOT EXISTS assets_branch_id_idx ON assets(branch_id);
 CREATE INDEX IF NOT EXISTS auction_entries_asset_id_idx ON auction_entries(asset_id);

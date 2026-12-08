@@ -1,0 +1,367 @@
+const PDFDocument = require("pdfkit");
+const JSZip = require("jszip");
+
+function escapeXml(value) {
+  return String(value ?? "").replace(/[&<>"']/g, (character) => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&apos;"
+  })[character]);
+}
+
+function formatRupiah(value) {
+  return `Rp ${Number(value || 0).toLocaleString("id-ID", { maximumFractionDigits: 2 })}`;
+}
+
+function formatDate(value) {
+  if (!value) return "-";
+  const date = new Date(`${String(value).slice(0, 10)}T00:00:00`);
+  return Number.isNaN(date.getTime())
+    ? "-"
+    : date.toLocaleDateString("id-ID", { day: "numeric", month: "short", year: "numeric" });
+}
+
+function formatTimestamp(value) {
+  if (!value) return "Belum ada transaksi";
+  const date = new Date(value);
+  return Number.isNaN(date.getTime())
+    ? "Belum ada transaksi"
+    : date.toLocaleString("id-ID", {
+      dateStyle: "medium",
+      timeStyle: "short",
+      timeZone: "Asia/Jakarta"
+    });
+}
+
+async function getSoldAssetsReport(pool, { fromDate, toDate, branchId }) {
+  const values = [fromDate, toDate, branchId];
+  const { rows } = await pool.query(`
+    WITH filtered_sales AS (
+      SELECT s.id, s.sale_date, s.total_price, s.updated_at, b.id AS branch_id, b.name AS branch_name
+      FROM sales s
+      JOIN auction_entries ae ON ae.id = s.auction_entry_id
+      JOIN assets a ON a.id = ae.asset_id
+      JOIN branches b ON b.id = a.branch_id
+      WHERE ($1::date IS NULL OR s.sale_date >= $1::date)
+        AND ($2::date IS NULL OR s.sale_date <= $2::date)
+        AND ($3::bigint IS NULL OR b.id = $3::bigint)
+    )
+    SELECT 'detail'::text AS row_type, branch_name, sale_date::text AS sold_date,
+           COUNT(id)::int AS transaction_count,
+           COALESCE(SUM(total_price), 0)::text AS sold_value,
+           NULL::text AS total_value, NULL::timestamptz AS last_updated_at
+    FROM filtered_sales
+    GROUP BY branch_id, branch_name, sale_date
+    UNION ALL
+    SELECT 'total'::text AS row_type, NULL::text AS branch_name, NULL::text AS sold_date,
+           COUNT(id)::int AS transaction_count, NULL::text AS sold_value,
+           COALESCE(SUM(total_price), 0)::text AS total_value, MAX(updated_at) AS last_updated_at
+    FROM filtered_sales
+    ORDER BY row_type, sold_date DESC, branch_name
+  `, values);
+  const totalsRow = rows.find((row) => row.row_type === "total");
+  return {
+    rows: rows.filter((row) => row.row_type === "detail"),
+    totals: {
+      transaction_count: totalsRow.transaction_count,
+      total_value: totalsRow.total_value,
+      last_updated_at: totalsRow.last_updated_at
+    }
+  };
+}
+
+function excelCell(value, reference, style = 0, numberStyle = 3) {
+  if (value === null || value === undefined || value === "") return "";
+  if (typeof value === "number") {
+    return `<c r="${reference}" s="${numberStyle}"><v>${value}</v></c>`;
+  }
+  return `<c r="${reference}" s="${style}" t="inlineStr"><is><t xml:space="preserve">${escapeXml(value)}</t></is></c>`;
+}
+
+async function createSoldAssetsExcel(report, metadata) {
+  const rows = [
+    { values: ["CMS MAJU SEJAHTERA"], style: 6 },
+    { values: ["FORM LAPORAN ASET CABANG TERJUAL"], style: 7 },
+    { values: [metadata.region] },
+    { values: [`Periode laporan: ${metadata.period}`] },
+    { values: [`Cabang: ${metadata.branchLabel}`] },
+    { values: [`Jumlah transaksi aset terjual: ${report.totals.transaction_count}`] },
+    { values: [`Data diperbarui: ${formatTimestamp(report.totals.last_updated_at)}`] },
+    { values: [] },
+    { values: ["No.", "Cabang", "Tanggal Terjual", "Value Terjual (Rp)"], style: 2 }
+  ];
+  report.rows.forEach((row, index) => {
+    rows.push({
+      values: [
+        index + 1,
+        row.branch_name,
+        formatDate(row.sold_date),
+        Number(row.sold_value)
+      ]
+    });
+  });
+  rows.push({
+    values: ["", "TOTAL", "", Number(report.totals.total_value)],
+    style: 4,
+    numberStyle: 5
+  });
+
+  const merges = [];
+  const xmlRows = rows.map((row, rowIndex) => {
+    const rowNumber = rowIndex + 1;
+    if (rowIndex < 7) merges.push(`A${rowNumber}:D${rowNumber}`);
+    const cells = row.values.map((value, columnIndex) =>
+      excelCell(value, `${"ABCD"[columnIndex]}${rowNumber}`, row.style || 0, row.numberStyle || 3)
+    ).join("");
+    return `<row r="${rowNumber}">${cells}</row>`;
+  }).join("");
+  const worksheet = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+  <dimension ref="A1:D${rows.length}"/>
+  <sheetViews><sheetView workbookViewId="0"/></sheetViews>
+  <sheetFormatPr defaultRowHeight="20"/>
+  <cols><col min="1" max="1" width="8" customWidth="1"/><col min="2" max="2" width="38" customWidth="1"/><col min="3" max="3" width="22" customWidth="1"/><col min="4" max="4" width="25" customWidth="1"/></cols>
+  <sheetData>${xmlRows}</sheetData>
+  <mergeCells count="${merges.length}">${merges.map((merge) => `<mergeCell ref="${merge}"/>`).join("")}</mergeCells>
+  <pageMargins left="0.3" right="0.3" top="0.5" bottom="0.5" header="0.2" footer="0.2"/>
+  <pageSetup orientation="landscape" paperSize="9" fitToWidth="1" fitToHeight="0"/>
+</worksheet>`;
+  const zip = new JSZip();
+  zip.file("[Content_Types].xml", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+  <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
+  <Default Extension="xml" ContentType="application/xml"/>
+  <Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>
+  <Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>
+  <Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>
+</Types>`);
+  zip.file("_rels/.rels", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>
+</Relationships>`);
+  zip.file("xl/workbook.xml", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+  <sheets><sheet name="Aset Terjual" sheetId="1" r:id="rId1"/></sheets>
+</workbook>`);
+  zip.file("xl/_rels/workbook.xml.rels", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>
+  <Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>
+</Relationships>`);
+  zip.file("xl/styles.xml", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+  <numFmts count="1"><numFmt numFmtId="165" formatCode="&quot;Rp&quot; #,##0.00"/></numFmts>
+  <fonts count="4">
+    <font><sz val="11"/><name val="Calibri"/></font>
+    <font><b/><sz val="15"/><color rgb="FF176B50"/><name val="Calibri"/></font>
+    <font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Calibri"/></font>
+    <font><b/><sz val="11"/><color rgb="FF153F35"/><name val="Calibri"/></font>
+  </fonts>
+  <fills count="4">
+    <fill><patternFill patternType="none"/></fill>
+    <fill><patternFill patternType="gray125"/></fill>
+    <fill><patternFill patternType="solid"><fgColor rgb="FF176B50"/><bgColor indexed="64"/></patternFill></fill>
+    <fill><patternFill patternType="solid"><fgColor rgb="FFEAF5EF"/><bgColor indexed="64"/></patternFill></fill>
+  </fills>
+  <borders count="2">
+    <border><left/><right/><top/><bottom/><diagonal/></border>
+    <border><left style="thin"><color rgb="FFB7C8BD"/></left><right style="thin"><color rgb="FFB7C8BD"/></right><top style="thin"><color rgb="FFB7C8BD"/></top><bottom style="thin"><color rgb="FFB7C8BD"/></bottom><diagonal/></border>
+  </borders>
+  <cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
+  <cellXfs count="8">
+    <xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>
+    <xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/>
+    <xf numFmtId="0" fontId="2" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1"/>
+    <xf numFmtId="165" fontId="0" fillId="0" borderId="1" xfId="0" applyNumberFormat="1" applyBorder="1"/>
+    <xf numFmtId="0" fontId="3" fillId="3" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1"/>
+    <xf numFmtId="165" fontId="3" fillId="3" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyNumberFormat="1"/>
+    <xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"><alignment horizontal="right"/></xf>
+    <xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"><alignment horizontal="center"/></xf>
+  </cellXfs>
+  <cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>
+</styleSheet>`);
+  zip.file("xl/worksheets/sheet1.xml", worksheet);
+  return zip.generateAsync({ type: "nodebuffer", compression: "DEFLATE" });
+}
+
+function wordParagraph(text, { align = "left", bold = false, size = 22, color = "1D2B27" } = {}) {
+  const formatting = `${bold ? "<w:b/>" : ""}<w:color w:val="${color}"/><w:sz w:val="${size}"/>`;
+  return `<w:p><w:pPr><w:jc w:val="${align}"/></w:pPr><w:r><w:rPr>${formatting}</w:rPr><w:t xml:space="preserve">${escapeXml(text)}</w:t></w:r></w:p>`;
+}
+
+function wordCell(text, width, { align = "left", bold = false, fill = null, size = 20 } = {}) {
+  const shading = fill ? `<w:shd w:fill="${fill}"/>` : "";
+  return `<w:tc><w:tcPr><w:tcW w:w="${width}" w:type="dxa"/>${shading}</w:tcPr>${wordParagraph(text, { align, bold, size, color: bold ? "153F35" : "1D2B27" })}</w:tc>`;
+}
+
+function wordTable(rows, widths, { header = false, total = false } = {}) {
+  const borders = `<w:tblBorders>
+    <w:top w:val="single" w:sz="6" w:color="AEBDB4"/><w:left w:val="single" w:sz="6" w:color="AEBDB4"/>
+    <w:bottom w:val="single" w:sz="6" w:color="AEBDB4"/><w:right w:val="single" w:sz="6" w:color="AEBDB4"/>
+    <w:insideH w:val="single" w:sz="4" w:color="CFD9D3"/><w:insideV w:val="single" w:sz="4" w:color="CFD9D3"/>
+  </w:tblBorders>`;
+  const tableRows = rows.map((row, rowIndex) => {
+    const isHeader = header && rowIndex === 0;
+    const isTotal = total && rowIndex === rows.length - 1;
+    return `<w:tr>${row.map((value, index) => wordCell(
+      value,
+      widths[index],
+      {
+        align: index === 3 ? "right" : "left",
+        bold: isHeader || isTotal,
+        fill: isHeader ? "176B50" : isTotal ? "EAF5EF" : null,
+        size: isHeader ? 18 : 20
+      }
+    )).join("")}</w:tr>`;
+  }).join("");
+  const grid = widths.map((width) => `<w:gridCol w:w="${width}"/>`).join("");
+  return `<w:tbl><w:tblPr><w:tblW w:w="0" w:type="auto"/>${borders}</w:tblPr><w:tblGrid>${grid}</w:tblGrid>${tableRows}</w:tbl>`;
+}
+
+async function createSoldAssetsWord(report, metadata) {
+  const tableRows = [["No.", "Cabang", "Tanggal Terjual", "Value Terjual (Rp)"]];
+  report.rows.forEach((row, index) => tableRows.push([
+    String(index + 1),
+    row.branch_name,
+    formatDate(row.sold_date),
+    formatRupiah(row.sold_value)
+  ]));
+  tableRows.push(["", "TOTAL", "", formatRupiah(report.totals.total_value)]);
+  const widths = [850, 5800, 2500, 4050];
+  const signatures = metadata.signatories.map((person) =>
+    `<w:tc><w:tcPr><w:tcW w:w="4100" w:type="dxa"/></w:tcPr>
+      <w:p><w:pPr><w:spacing w:after="1200"/></w:pPr><w:r><w:t></w:t></w:r></w:p>
+      ${wordParagraph(person.name, { align: "center", bold: true, size: 22 })}
+      ${wordParagraph(person.role, { align: "center", size: 18 })}
+    </w:tc>`
+  ).join("");
+  const documentXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+  <w:body>
+    ${wordParagraph("CMS MAJU SEJAHTERA", { align: "right", bold: true, size: 26, color: "176B50" })}
+    ${wordParagraph("FORM LAPORAN ASET CABANG TERJUAL", { align: "center", bold: true, size: 30 })}
+    ${wordParagraph(metadata.region, { align: "center", bold: true, size: 24, color: "176B50" })}
+    ${wordParagraph(`Periode laporan: ${metadata.period}`)}
+    ${wordParagraph(`Cabang: ${metadata.branchLabel}`)}
+    ${wordParagraph(`Jumlah transaksi aset terjual: ${report.totals.transaction_count}`)}
+    ${wordParagraph(`Data diperbarui: ${formatTimestamp(report.totals.last_updated_at)}`)}
+    ${wordTable(tableRows, widths, { header: true, total: true })}
+    <w:p><w:pPr><w:spacing w:before="600"/></w:pPr><w:r><w:t></w:t></w:r></w:p>
+    <w:tbl><w:tblPr><w:tblW w:w="0" w:type="auto"/></w:tblPr>
+      <w:tblGrid><w:gridCol w:w="5100"/><w:gridCol w:w="5100"/><w:gridCol w:w="5100"/></w:tblGrid>
+      <w:tr>${signatures}</w:tr>
+    </w:tbl>
+    <w:sectPr><w:pgSz w:w="16840" w:h="11906" w:orient="landscape"/><w:pgMar w:top="720" w:right="720" w:bottom="720" w:left="720" w:header="360" w:footer="360" w:gutter="0"/></w:sectPr>
+  </w:body>
+</w:document>`;
+  const zip = new JSZip();
+  zip.file("[Content_Types].xml", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+  <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
+  <Default Extension="xml" ContentType="application/xml"/>
+  <Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>
+</Types>`);
+  zip.file("_rels/.rels", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>
+</Relationships>`);
+  zip.file("word/document.xml", documentXml);
+  return zip.generateAsync({ type: "nodebuffer", compression: "DEFLATE" });
+}
+
+async function createSoldAssetsPdf(report, metadata) {
+  return new Promise((resolve, reject) => {
+    const document = new PDFDocument({ size: "A4", layout: "landscape", margin: 36 });
+    const chunks = [];
+    document.on("data", (chunk) => chunks.push(chunk));
+    document.on("end", () => resolve(Buffer.concat(chunks)));
+    document.on("error", reject);
+
+    const pageWidth = document.page.width;
+    const pageHeight = document.page.height;
+    const left = 36;
+    const tableWidth = pageWidth - left * 2;
+    const columns = [42, 250, 160, tableWidth - 452];
+    const drawLogo = () => {
+      document.roundedRect(pageWidth - 190, 32, 38, 34, 5).fill("#176b50");
+      document.fillColor("#ffffff").font("Helvetica-Bold").fontSize(8).text("CMS", pageWidth - 186, 45, { width: 30, align: "center" });
+      document.fillColor("#176b50").font("Helvetica-Bold").fontSize(10).text("CMS MAJU", pageWidth - 145, 38);
+      document.font("Helvetica").fontSize(8).text("SEJAHTERA", pageWidth - 145, 52);
+      document.fillColor("#1d2b27");
+    };
+    const drawTableHeader = (top) => {
+      const height = 25;
+      document.rect(left, top, tableWidth, height).fillAndStroke("#176b50", "#176b50");
+      const labels = ["No.", "Cabang", "Tanggal Terjual", "Value Terjual (Rp)"];
+      let x = left;
+      document.fillColor("#ffffff").font("Helvetica-Bold").fontSize(9);
+      labels.forEach((label, index) => {
+        const align = index === 3 ? "right" : "left";
+        document.text(label, x + 6, top + 8, { width: columns[index] - 12, align });
+        x += columns[index];
+      });
+      document.fillColor("#1d2b27");
+      return top + height;
+    };
+    const drawRow = (values, top, bold = false) => {
+      const height = 24;
+      let x = left;
+      document.font(bold ? "Helvetica-Bold" : "Helvetica").fontSize(9);
+      values.forEach((value, index) => {
+        document.rect(x, top, columns[index], height).stroke("#b7c8bd");
+        document.text(String(value ?? ""), x + 6, top + 7, {
+          width: columns[index] - 12,
+          align: index === 3 ? "right" : "left",
+          ellipsis: true
+        });
+        x += columns[index];
+      });
+      return top + height;
+    };
+    const drawSignatures = (top) => {
+      const columnWidth = tableWidth / 3;
+      metadata.signatories.forEach((person, index) => {
+        const center = left + columnWidth * index + columnWidth / 2;
+        document.moveTo(center - 75, top + 58).lineTo(center + 75, top + 58).stroke("#71807a");
+        document.font("Helvetica-Bold").fontSize(10).text(person.name, center - 120, top + 66, { width: 240, align: "center" });
+        document.font("Helvetica").fontSize(9).text(person.role, center - 120, top + 81, { width: 240, align: "center" });
+      });
+    };
+
+    drawLogo();
+    document.font("Helvetica-Bold").fontSize(15).text("FORM LAPORAN ASET CABANG TERJUAL", left, 78, { width: tableWidth, align: "center" });
+    document.fontSize(11).fillColor("#176b50").text(metadata.region, left, 101, { width: tableWidth, align: "center" });
+    document.fillColor("#1d2b27").font("Helvetica").fontSize(9);
+    document.text(`Periode laporan: ${metadata.period}`, left, 124);
+    document.text(`Cabang: ${metadata.branchLabel}`, left, 139);
+    document.text(`Jumlah transaksi aset terjual: ${report.totals.transaction_count}`, left, 154);
+    document.text(`Data diperbarui: ${formatTimestamp(report.totals.last_updated_at)}`, left + 350, 154);
+    let y = drawTableHeader(176);
+    if (report.rows.length) {
+      report.rows.forEach((row, index) => {
+        if (y + 24 > pageHeight - 130) {
+          document.addPage({ size: "A4", layout: "landscape", margin: 36 });
+          y = drawTableHeader(45);
+        }
+        y = drawRow([index + 1, row.branch_name, formatDate(row.sold_date), formatRupiah(row.sold_value)], y);
+      });
+    } else {
+      y = drawRow(["", "Data transaksi belum tersedia", "", ""], y);
+    }
+    if (y + 135 > pageHeight - 36) {
+      document.addPage({ size: "A4", layout: "landscape", margin: 36 });
+      y = 45;
+    }
+    y = drawRow(["", "TOTAL", "", formatRupiah(report.totals.total_value)], y, true);
+    drawSignatures(y + 10);
+    document.end();
+  });
+}
+
+module.exports = {
+  createSoldAssetsExcel,
+  createSoldAssetsPdf,
+  createSoldAssetsWord,
+  formatDate,
+  formatRupiah,
+  formatTimestamp,
+  getSoldAssetsReport
+};

@@ -6,6 +6,7 @@ on:
       - main
     paths:
       - 'regional2/**'
+      - 'shared/**'
       - '.github/workflows/deploy-regional2.yml'
   workflow_dispatch:
 
@@ -140,14 +141,15 @@ jobs:
           set -euo pipefail
 
           VPS_PORT="${VPS_PORT:-22}"
-          RELEASE="/opt/regional2-jabar/releases/$DEPLOY_SHA"
+          BASE="/opt/regional2-jabar"
+          RELEASE="$BASE/releases/$DEPLOY_SHA"
 
           ssh -i ~/.ssh/id_ed25519 \
             -p "$VPS_PORT" \
             -o BatchMode=yes \
             -o StrictHostKeyChecking=yes \
             "$VPS_USER@$VPS_HOST" \
-            "mkdir -p '$RELEASE'"
+            "mkdir -p '$RELEASE' '$BASE/uploads'"
 
           rsync -az --delete \
             --exclude='node_modules/' \
@@ -155,6 +157,10 @@ jobs:
             --exclude='.env.*' \
             -e "ssh -i ~/.ssh/id_ed25519 -p $VPS_PORT -o BatchMode=yes -o StrictHostKeyChecking=yes" \
             regional2/ "$VPS_USER@$VPS_HOST:$RELEASE/"
+
+          rsync -az --delete \
+            -e "ssh -i ~/.ssh/id_ed25519 -p $VPS_PORT -o BatchMode=yes -o StrictHostKeyChecking=yes" \
+            ../shared/ "$VPS_USER@$VPS_HOST:$RELEASE/shared/"
 
       - name: Activate Release and Rollback
         env:
@@ -188,6 +194,7 @@ jobs:
           test -f "$RELEASE/package.json"
           test -f "$RELEASE/server/index.js"
           test -f "$RELEASE/server/schema.sql"
+          test -f "$RELEASE/shared/sold-assets-report.js"
 
           mkdir -p "$BACKUPS"
 

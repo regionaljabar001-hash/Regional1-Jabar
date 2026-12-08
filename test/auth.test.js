@@ -1,12 +1,55 @@
 const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
 const { after, test } = require("node:test");
+const JSZip = require("jszip");
 const { createApp } = require("../server/app");
 
 const branches = [{ id: "1", name: "Kantor Cabang Bekasi" }];
+const uploadDir = fs.mkdtempSync(path.join(os.tmpdir(), "regional1-photo-test-"));
+let insertedAssetValues;
+let reportQueryValues;
+const reportRows = [{
+  branch_name: "Kantor Cabang Bekasi",
+  sold_date: "2026-06-01",
+  transaction_count: 2,
+  sold_value: "20000.00"
+}];
+const reportTotals = {
+  transaction_count: 2,
+  total_value: "20000.00",
+  last_updated_at: "2026-06-01T12:00:00.000Z"
+};
 const pool = {
-  async query(sql) {
+  async query(sql, values) {
+    if (sql.includes("WITH filtered_sales AS")) {
+      reportQueryValues = values;
+      return {
+        rows: [
+          ...reportRows.map((row) => ({ ...row, row_type: "detail" })),
+          {
+            row_type: "total",
+            transaction_count: reportTotals.transaction_count,
+            total_value: reportTotals.total_value,
+            last_updated_at: reportTotals.last_updated_at
+          }
+        ]
+      };
+    }
+    if (sql.includes("SELECT name FROM branches")) {
+      const branch = branches.find((item) => item.id === String(values[0]));
+      return { rows: branch ? [branch] : [], rowCount: branch ? 1 : 0 };
+    }
+    if (sql.includes("FROM sales s")) {
+      return { rows: [] };
+    }
     if (sql.includes("FROM branches")) return { rows: branches };
     if (sql.includes("WITH stock")) return { rows: [] };
+    if (sql.includes("INSERT INTO assets")) {
+      insertedAssetValues = values;
+      return { rows: [{ photo_url: values[4] }] };
+    }
     throw new Error(`Unexpected query in test: ${sql}`);
   }
 };
@@ -14,13 +57,17 @@ const pool = {
 const server = createApp({
   pool,
   pin: "regional-pin-123",
-  cookieSecret: "test-cookie-secret-that-is-long-enough-1234567890"
+  cookieSecret: "test-cookie-secret-that-is-long-enough-1234567890",
+  uploadDir
 }).listen(0, "127.0.0.1");
 const ready = new Promise((resolve) => server.once("listening", resolve));
 
-after(() => new Promise((resolve, reject) => {
-  server.close((error) => error ? reject(error) : resolve());
-}));
+after(async () => {
+  await new Promise((resolve, reject) => {
+    server.close((error) => error ? reject(error) : resolve());
+  });
+  fs.rmSync(uploadDir, { recursive: true, force: true });
+});
 
 test("public catalog is readable, while internal routes require the shared PIN", async () => {
   await ready;
@@ -70,7 +117,68 @@ test("the main URL shows the regional dashboard selector", async () => {
   assert.match(html, /<title>Dashboard Utama \| CMS Maju Regional Jabar<\/title>/);
   assert.match(html, /href="\/regional1\/"/);
   assert.match(html, /href="\/regional2\/"/);
+  assert.match(html, /id="open-sold-assets-menu"/);
+  assert.match(html, /data-report-region="regional1"/);
+  assert.match(html, /data-report-region="regional2"/);
+  assert.match(html, /Download Word/);
   assert.match(html, /PIN dikelola terpisah/);
+});
+
+test("sold-asset reports require the Regional 1 session and only query the Regional 1 database", async () => {
+  await ready;
+  const origin = `http://127.0.0.1:${server.address().port}`;
+  reportQueryValues = undefined;
+  const denied = await fetch(`${origin}/api/reports/sold-assets?fromDate=2026-01-01&toDate=2026-12-31`);
+  assert.equal(denied.status, 401);
+  assert.equal(reportQueryValues, undefined);
+
+  const login = await fetch(`${origin}/api/auth`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ pin: "regional-pin-123" })
+  });
+  assert.equal(login.status, 200);
+  const cookie = login.headers.get("set-cookie").split(";")[0];
+  const response = await fetch(
+    `${origin}/api/reports/sold-assets?fromDate=2026-01-01&toDate=2026-12-31&branchId=1`,
+    { headers: { Cookie: cookie } }
+  );
+  assert.equal(response.status, 200);
+  assert.deepEqual(reportQueryValues, ["2026-01-01", "2026-12-31", 1]);
+  const data = await response.json();
+  assert.equal(data.region, "Regional 1 Jawa Barat");
+  assert.equal(data.branchLabel, "Kantor Cabang Bekasi");
+  assert.deepEqual(data.totals, { transactionCount: 2, totalValue: "20000.00" });
+  assert.equal(data.rows[0].sold_date, "2026-06-01");
+  assert.equal(data.lastUpdatedAt, reportTotals.last_updated_at);
+});
+
+test("sold-asset reports export valid PDF, Excel, and Word documents", async () => {
+  await ready;
+  const origin = `http://127.0.0.1:${server.address().port}`;
+  const login = await fetch(`${origin}/api/auth`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ pin: "regional-pin-123" })
+  });
+  const cookie = login.headers.get("set-cookie").split(";")[0];
+
+  const pdf = await fetch(`${origin}/api/reports/sold-assets.pdf`, { headers: { Cookie: cookie } });
+  assert.equal(pdf.status, 200);
+  assert.match(pdf.headers.get("content-type"), /application\/pdf/);
+  assert.match(Buffer.from(await pdf.arrayBuffer()).toString("ascii", 0, 4), /%PDF/);
+
+  const excel = await fetch(`${origin}/api/reports/sold-assets.xlsx`, { headers: { Cookie: cookie } });
+  assert.equal(excel.status, 200);
+  const excelZip = await JSZip.loadAsync(await excel.arrayBuffer());
+  assert.ok(excelZip.file("xl/worksheets/sheet1.xml"));
+
+  const word = await fetch(`${origin}/api/reports/sold-assets.docx`, { headers: { Cookie: cookie } });
+  assert.equal(word.status, 200);
+  const wordZip = await JSZip.loadAsync(await word.arrayBuffer());
+  const wordDocument = await wordZip.file("word/document.xml").async("string");
+  assert.match(wordDocument, /FORM LAPORAN ASET CABANG TERJUAL/);
+  assert.doesNotMatch(wordDocument, /\bTTD\b/);
 });
 
 test("Regional 01 remains available through its dashboard route", async () => {
@@ -89,6 +197,8 @@ test("Regional 01 remains available through its dashboard route", async () => {
   const assetPage = html.match(/<section class="page" data-page="assets" hidden>([\s\S]*?)<\/section>/)?.[1];
   const inventoryPage = html.match(/<section class="page" data-page="inventory-list" hidden>([\s\S]*?)<\/section>/)?.[1];
   assert.match(assetPage, /id="asset-form"/);
+  assert.match(assetPage, /name="photo" type="file" accept="image\/jpeg,image\/png,image\/webp"/);
+  assert.doesNotMatch(assetPage, /Foto \(URL\)/);
   assert.doesNotMatch(assetPage, /id="asset-table"/);
   assert.match(inventoryPage, /id="inventory-branch"/);
   assert.match(inventoryPage, /id="inventory-export-pdf"/);
@@ -113,4 +223,57 @@ test("Regional 1 does not serve its app under the Regional 2 URL", async () => {
   const response = await fetch(`${origin}/regional2/`);
   assert.equal(response.status, 503);
   assert.equal(await response.text(), "Regional 02 belum tersedia.");
+});
+
+test("internal users can upload a compressed JPG for an asset", async () => {
+  await ready;
+  const origin = `http://127.0.0.1:${server.address().port}`;
+  const login = await fetch(`${origin}/api/auth`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ pin: "regional-pin-123" })
+  });
+  const cookie = login.headers.get("set-cookie").split(";")[0];
+  const image = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x00, 0xff, 0xd9]);
+
+  const invalid = await fetch(`${origin}/api/assets`, {
+    method: "POST",
+    headers: { Cookie: cookie, "Content-Type": "application/json" },
+    body: JSON.stringify({
+      branchId: "1",
+      code: "UPLOAD-BAD",
+      name: "Aset foto",
+      category: "Furniture",
+      photoData: Buffer.from("not a jpg").toString("base64"),
+      quantityInitial: "1",
+      assetValuePerUnit: "0",
+      condition: "Baik"
+    })
+  });
+  assert.equal(invalid.status, 400);
+  assert.equal(insertedAssetValues, undefined);
+
+  const response = await fetch(`${origin}/api/assets`, {
+    method: "POST",
+    headers: { Cookie: cookie, "Content-Type": "application/json" },
+    body: JSON.stringify({
+      branchId: "1",
+      code: "UPLOAD-1",
+      name: "Aset foto",
+      category: "Furniture",
+      photoData: image.toString("base64"),
+      quantityInitial: "1",
+      assetValuePerUnit: "0",
+      condition: "Baik"
+    })
+  });
+  assert.equal(response.status, 201);
+  const asset = await response.json();
+  assert.match(asset.photo_url, /^\/uploads\/[a-f0-9]{32}\.jpg$/);
+  assert.equal(insertedAssetValues[4], asset.photo_url);
+
+  const uploadedPhoto = await fetch(`${origin}${asset.photo_url}`);
+  assert.equal(uploadedPhoto.status, 200);
+  assert.match(uploadedPhoto.headers.get("content-type"), /image\/jpeg/);
+  assert.deepEqual(Buffer.from(await uploadedPhoto.arrayBuffer()), image);
 });

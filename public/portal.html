@@ -18,13 +18,14 @@
   </header>
 
   <main class="portal-main">
+    <div id="portal-dashboard">
     <section class="welcome" aria-labelledby="welcome-title">
       <p class="eyebrow">DASHBOARD UTAMA</p>
       <h1 id="welcome-title">Selamat datang di<br><span>CMS Maju Regional Jabar</span></h1>
       <p class="welcome-copy">Pilih dashboard regional untuk melanjutkan pengelolaan aset dan penjualan lelang.</p>
     </section>
 
-    <section class="regional-grid" aria-label="Pilih dashboard regional">
+    <section class="regional-grid" aria-label="Menu dashboard utama">
       <a class="regional-card regional-one" href="/regional1/">
         <div class="card-topline">
           <span class="regional-code">REGIONAL 01</span>
@@ -56,14 +57,112 @@
         <p>Dashboard operasional Regional 02 dengan data dan akses internal terpisah.</p>
         <span class="card-action">Buka dashboard <span aria-hidden="true">→</span></span>
       </a>
+
+      <a class="regional-card report-card" id="open-sold-assets-menu" href="#laporan-aset-terjual">
+        <div class="card-topline">
+          <span class="regional-code">LAPORAN</span>
+          <span class="card-arrow" aria-hidden="true">→</span>
+        </div>
+        <div class="regional-icon" aria-hidden="true">
+          <svg viewBox="0 0 48 48" fill="none">
+            <path d="M11 8h19l8 8v24H11V8Z" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round"/>
+            <path d="M29 8v9h9M17 25h15M17 31h15M17 19h5" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>
+          </svg>
+        </div>
+        <h2>Laporan Aset Terjual</h2>
+        <p>Pilih laporan Regional 1 Jawa Barat atau Regional 2 dengan akses PIN masing-masing regional.</p>
+        <span class="card-action">Buka laporan <span aria-hidden="true">→</span></span>
+      </a>
     </section>
 
     <p class="portal-note"><span aria-hidden="true">i</span> Akses internal dan PIN dikelola terpisah pada setiap regional.</p>
+    </div>
+
+    <section class="report-view" id="sold-assets-report-view" aria-labelledby="report-title" hidden>
+      <button class="report-back" id="report-back" type="button">← Kembali ke dashboard</button>
+      <div class="report-panel">
+        <section id="report-region-menu" aria-labelledby="report-title">
+          <p class="eyebrow">LAPORAN MANAJEMEN</p>
+          <h1 id="report-title">Laporan Aset Terjual</h1>
+          <p class="welcome-copy">Pilih regional untuk membuka laporan dengan PIN dan sumber data regional tersebut.</p>
+          <div class="report-region-options">
+            <button class="report-region-choice" type="button" data-report-region="regional1">
+              <span class="regional-code">REGIONAL 01</span>
+              <strong>Laporan Regional 1 Jawa Barat</strong>
+              <span>Buka laporan aset cabang terjual →</span>
+            </button>
+            <button class="report-region-choice" type="button" data-report-region="regional2">
+              <span class="regional-code">REGIONAL 02</span>
+              <strong>Laporan Regional 2</strong>
+              <span>Buka laporan aset cabang terjual →</span>
+            </button>
+          </div>
+        </section>
+
+        <section id="report-detail-view" hidden aria-labelledby="report-detail-title">
+          <button class="report-back report-submenu-back" id="report-submenu-back" type="button">← Pilih regional lain</button>
+          <p class="eyebrow">LAPORAN ASET TERJUAL</p>
+          <h1 id="report-detail-title">Laporan Regional</h1>
+          <p class="welcome-copy">Masukkan PIN regional. Data laporan hanya diambil dari database regional yang dipilih.</p>
+          <form class="report-form" id="sold-assets-report-form">
+            <label>PIN regional
+              <input name="pin" type="password" autocomplete="current-password" required>
+            </label>
+            <div class="report-date-fields">
+              <label>Tanggal awal<input name="fromDate" type="date"></label>
+              <label>Tanggal akhir<input name="toDate" type="date"></label>
+            </div>
+            <label>Cabang
+              <select name="branchId">
+                <option value="">Semua cabang</option>
+              </select>
+            </label>
+            <button class="report-submit" type="submit">Tampilkan laporan</button>
+          </form>
+          <p class="report-message" id="sold-assets-report-message" role="status" aria-live="polite"></p>
+          <section id="sold-assets-report-results" hidden>
+            <div class="report-actions" aria-label="Aksi laporan">
+              <button type="button" id="report-print">Cetak laporan</button>
+              <button type="button" data-report-export="pdf">Download PDF</button>
+              <button type="button" data-report-export="xlsx">Export Excel</button>
+              <button type="button" data-report-export="docx">Download Word</button>
+            </div>
+            <article class="report-document" id="report-document">
+              <header class="report-document-header">
+                <div class="report-logo"><span>CMS</span><strong>CMS MAJU<small>SEJAHTERA</small></strong></div>
+                <h2>FORM LAPORAN ASET CABANG TERJUAL</h2>
+                <strong id="report-region-name"></strong>
+                <p>Periode laporan: <span id="report-period"></span></p>
+                <p>Cabang: <span id="report-branch-name"></span></p>
+              </header>
+              <div class="report-totals">
+                <article><span>Jumlah transaksi aset terjual</span><strong id="report-transaction-count">0</strong></article>
+                <article><span>Total value penjualan</span><strong id="report-sales-total">Rp0</strong></article>
+              </div>
+              <div class="report-table-wrap">
+                <table class="report-table">
+                  <thead>
+                    <tr><th>No.</th><th>Cabang</th><th>Tanggal Terjual</th><th>Value Terjual (Rp)</th></tr>
+                  </thead>
+                  <tbody id="sold-assets-report-rows"></tbody>
+                  <tfoot>
+                    <tr><th colspan="3">TOTAL</th><th id="report-total-value">Rp0</th></tr>
+                  </tfoot>
+                </table>
+              </div>
+              <p class="report-updated">Terakhir diperbarui: <span id="report-updated-at"></span></p>
+              <footer class="report-signatures" id="report-signatures"></footer>
+            </article>
+        </section>
+        </section>
+      </div>
+    </section>
   </main>
 
   <footer class="portal-footer">
     <span>CMS Maju · Regional Jabar</span>
     <span>Portal dashboard operasional</span>
   </footer>
+  <script src="/portal.js" defer></script>
 </body>
 </html>

@@ -76,14 +76,15 @@ jobs:
           : "${VPS_USER:?VPS_USER belum diatur}"
 
           VPS_PORT="${VPS_PORT:-22}"
-          RELEASE="/opt/regional1-jabar/releases/$DEPLOY_SHA"
+          BASE="/opt/regional1-jabar"
+          RELEASE="$BASE/releases/$DEPLOY_SHA"
 
           ssh -i ~/.ssh/id_ed25519 \
             -p "$VPS_PORT" \
             -o BatchMode=yes \
             -o StrictHostKeyChecking=yes \
             "$VPS_USER@$VPS_HOST" \
-            "mkdir -p '$RELEASE'"
+            "mkdir -p '$RELEASE' '$BASE/uploads'"
 
           rsync -az --delete \
             --exclude='.git/' \
@@ -129,6 +130,7 @@ jobs:
           test -f "$RELEASE/package.json"
           test -f "$RELEASE/server/index.js"
           test -f "$RELEASE/server/schema.sql"
+          test -f "$RELEASE/shared/sold-assets-report.js"
           test -f "$APP/package.json"
           test -f /etc/regional1-jabar.env
 

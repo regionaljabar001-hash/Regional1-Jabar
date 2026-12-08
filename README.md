@@ -51,8 +51,10 @@ Tabel database dibuat saat server pertama kali berjalan. Daftar 17 cabang Region
 
 - Katalog publik dapat dilihat tanpa PIN dan tidak menyediakan transaksi online.
 - Semua endpoint pengelolaan internal memerlukan sesi PIN bersama yang berlaku selama 30 hari. PIN tidak membuat akun atau identitas per petugas.
+- Menu **Laporan Aset Terjual** memiliki laporan Regional 1 dan Regional 2 yang terpisah. Setiap laporan hanya membaca database regionalnya sendiri dan memerlukan PIN regional yang sesuai; tersedia filter tanggal/cabang, cetak, serta unduhan PDF, Excel, dan Word.
+- Waktu perubahan terakhir transaksi penjualan dicatat pada `sales.updated_at`; data lama diisi dari waktu pembuatan saat skema dijalankan.
 - Untuk deployment, gunakan HTTPS, secret yang kuat, database PostgreSQL terkelola, backup terjadwal, serta pembatasan jaringan/VPN jika halaman internal hanya boleh diakses petugas. Jangan gunakan konfigurasi pengembangan PostgreSQL pada produksi.
-- Foto barang saat ini berupa URL gambar, bukan unggahan file.
+- Form tambah aset menerima unggahan foto JPG, PNG, atau WebP dan mengompresnya otomatis menjadi JPG hingga maksimal 600 KB. File foto disimpan di direktori persisten terpisah dari rilis aplikasi; input aset massal CSV tetap menggunakan URL foto.
 
 ## Validasi
 

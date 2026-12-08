@@ -55,7 +55,12 @@ async function start() {
     pool,
     pin: process.env.INTERNAL_PIN,
     cookieSecret: process.env.COOKIE_SECRET,
-    production: process.env.NODE_ENV === "production"
+    production: process.env.NODE_ENV === "production",
+    uploadDir: process.env.UPLOAD_DIR || path.resolve(
+      __dirname,
+      process.env.NODE_ENV === "production" ? "../../uploads" : "../uploads"
+    ),
+    regional2ServiceUrl: process.env.REGIONAL2_SERVICE_URL || "http://127.0.0.1:3011"
   });
   const port = Number(process.env.PORT || 3000);
   const host = process.env.HOST || "127.0.0.1";

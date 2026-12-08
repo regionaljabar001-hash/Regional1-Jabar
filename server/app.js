@@ -1,8 +1,16 @@
 const crypto = require("node:crypto");
+const fs = require("node:fs/promises");
 const path = require("node:path");
 const express = require("express");
 const JSZip = require("jszip");
+const {
+  createSoldAssetsExcel,
+  createSoldAssetsPdf,
+  createSoldAssetsWord,
+  getSoldAssetsReport
+} = require("../shared/sold-assets-report");
 
+const MAX_PHOTO_BYTES = 600 * 1024;
 const SESSION_COOKIE = "regional01_internal";
 const SESSION_SECONDS = 30 * 24 * 60 * 60;
 const PIN_SALT = "regional-01-jabar-internal-pin-v1";
@@ -222,11 +230,20 @@ async function createInventoryWorkbook(assets, branchLabel) {
   return zip.generateAsync({ type: "nodebuffer", compression: "DEFLATE" });
 }
 
-function createApp({ pool, pin, cookieSecret, production = false }) {
+function createApp({
+  pool,
+  pin,
+  cookieSecret,
+  production = false,
+  basePath = "",
+  uploadDir = path.join(__dirname, "..", "uploads")
+}) {
   const app = express();
+  const photoDirectory = path.resolve(uploadDir);
   const pinHash = crypto.scryptSync(pin, PIN_SALT, 32);
   const failedAttempts = new Map();
   app.disable("x-powered-by");
+  app.set("trust proxy", "loopback");
   app.use(express.json({ limit: "1mb" }));
   app.use((req, res, next) => {
     if (req.path === "/regional2" || req.path.startsWith("/regional2/")) {
@@ -340,6 +357,37 @@ function createApp({ pool, pin, cookieSecret, production = false }) {
       condition: requireValue(body.condition, "Kondisi barang"),
       notes: String(body.notes || "").trim()
     };
+  }
+
+  async function saveUploadedPhoto(photoData) {
+    const maxBase64Length = Math.ceil(MAX_PHOTO_BYTES / 3) * 4;
+    if (typeof photoData !== "string"
+      || photoData.length > maxBase64Length
+      || !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(photoData)) {
+      const error = new Error("Format atau ukuran foto tidak valid.");
+      error.status = 400;
+      throw error;
+    }
+    const image = Buffer.from(photoData, "base64");
+    if (image.length > MAX_PHOTO_BYTES
+      || image.length < 4
+      || image[0] !== 0xff
+      || image[1] !== 0xd8
+      || image[2] !== 0xff
+      || image[image.length - 2] !== 0xff
+      || image[image.length - 1] !== 0xd9) {
+      const error = new Error("Foto harus berupa gambar JPG yang valid dengan ukuran maksimal 600 KB.");
+      error.status = 400;
+      throw error;
+    }
+
+    await fs.mkdir(photoDirectory, { recursive: true });
+    const filename = `${crypto.randomBytes(16).toString("hex")}.jpg`;
+    const filePath = path.join(photoDirectory, filename);
+    await fs.writeFile(filePath, image, { flag: "wx", mode: 0o644 });
+    const prefix = "/uploads/";
+    const publicPath = `${basePath.replace(/\/+$/, "")}${prefix}${filename}`;
+    return { filePath, photoUrl: publicPath };
   }
 
   app.get("/api/auth/status", (req, res) => {
@@ -505,16 +553,27 @@ function createApp({ pool, pin, cookieSecret, production = false }) {
 
   app.post("/api/assets", requireInternal, asyncRoute(async (req, res) => {
     const asset = await getAssetFields(req.body);
-    const { rows } = await pool.query(`
-      INSERT INTO assets (branch_id, code, name, category, photo_url, quantity_initial,
-                          asset_value_per_unit, condition, notes)
-      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-      RETURNING *
-    `, [
-      asset.branchId, asset.code, asset.name, asset.category, asset.photoUrl,
-      asset.quantityInitial, asset.assetValuePerUnit, asset.condition, asset.notes
-    ]);
-    res.status(201).json(rows[0]);
+    const uploadedPhoto = req.body.photoData ? await saveUploadedPhoto(req.body.photoData) : null;
+    if (uploadedPhoto) asset.photoUrl = uploadedPhoto.photoUrl;
+    try {
+      const { rows } = await pool.query(`
+        INSERT INTO assets (branch_id, code, name, category, photo_url, quantity_initial,
+                            asset_value_per_unit, condition, notes)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+        RETURNING *
+      `, [
+        asset.branchId, asset.code, asset.name, asset.category, asset.photoUrl,
+        asset.quantityInitial, asset.assetValuePerUnit, asset.condition, asset.notes
+      ]);
+      res.status(201).json(rows[0]);
+    } catch (error) {
+      if (uploadedPhoto) {
+        await fs.unlink(uploadedPhoto.filePath).catch((cleanupError) => {
+          console.error("Unable to remove unused uploaded photo:", cleanupError);
+        });
+      }
+      throw error;
+    }
   }));
 
   app.put("/api/assets/:id", requireInternal, asyncRoute(async (req, res) => {
@@ -710,6 +769,95 @@ function createApp({ pool, pin, cookieSecret, production = false }) {
     res.json(rows);
   }));
 
+  const soldAssetsMetadata = {
+    region: "Regional 1 Jawa Barat",
+    slug: "regional-1",
+    signatories: [
+      { name: "Tri Setya Y", role: "Sales Supervisor" },
+      { name: "Risdianto", role: "Manager Ops" },
+      { name: "Andi Oktora", role: "Regional Manager" }
+    ]
+  };
+  async function getSoldAssetsContext(req) {
+    const body = req.query;
+    const fromDate = body.fromDate ? requireDate(body.fromDate, "Tanggal mulai") : null;
+    const toDate = body.toDate ? requireDate(body.toDate, "Tanggal akhir") : null;
+    if (fromDate && toDate && fromDate > toDate) {
+      const error = new Error("Tanggal mulai tidak boleh melewati tanggal akhir.");
+      error.status = 400;
+      throw error;
+    }
+    const branchId = req.query.branchId
+      ? requireInteger(req.query.branchId, "Cabang", { minimum: 1 })
+      : null;
+    let branchLabel = "Semua cabang";
+    if (branchId) {
+      const branchResult = await pool.query("SELECT name FROM branches WHERE id = $1", [branchId]);
+      if (!branchResult.rowCount) {
+        const error = new Error("Cabang tidak ditemukan.");
+        error.status = 404;
+        throw error;
+      }
+      branchLabel = branchResult.rows[0].name;
+    }
+    const report = await getSoldAssetsReport(pool, { fromDate, toDate, branchId });
+    const period = fromDate || toDate
+      ? `${fromDate || "Awal data"} s.d. ${toDate || "Hari ini"}`
+      : "Seluruh periode";
+    return {
+      report,
+      metadata: { ...soldAssetsMetadata, period, branchLabel }
+    };
+  }
+  async function sendSoldAssetsExport(req, res, format) {
+    const { report, metadata } = await getSoldAssetsContext(req);
+    const exports = {
+      pdf: {
+        contentType: "application/pdf",
+        extension: "pdf",
+        create: createSoldAssetsPdf
+      },
+      xlsx: {
+        contentType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        extension: "xlsx",
+        create: createSoldAssetsExcel
+      },
+      docx: {
+        contentType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        extension: "docx",
+        create: createSoldAssetsWord
+      }
+    };
+    const selectedExport = exports[format];
+    const buffer = await selectedExport.create(report, metadata);
+    res.setHeader("Cache-Control", "private, no-store");
+    res.setHeader("Content-Type", selectedExport.contentType);
+    res.setHeader("Content-Disposition",
+      `attachment; filename="laporan-aset-terjual-${metadata.slug}.${selectedExport.extension}"`);
+    res.send(buffer);
+  }
+  app.get("/api/reports/sold-assets", requireInternal, asyncRoute(async (req, res) => {
+    const { report, metadata } = await getSoldAssetsContext(req);
+    res.setHeader("Cache-Control", "private, no-store");
+    res.json({
+      region: metadata.region,
+      period: metadata.period,
+      branchLabel: metadata.branchLabel,
+      rows: report.rows,
+      totals: {
+        transactionCount: Number(report.totals.transaction_count),
+        totalValue: report.totals.total_value
+      },
+      lastUpdatedAt: report.totals.last_updated_at
+    });
+  }));
+  app.get("/api/reports/sold-assets.pdf", requireInternal,
+    asyncRoute(async (req, res) => sendSoldAssetsExport(req, res, "pdf")));
+  app.get("/api/reports/sold-assets.xlsx", requireInternal,
+    asyncRoute(async (req, res) => sendSoldAssetsExport(req, res, "xlsx")));
+  app.get("/api/reports/sold-assets.docx", requireInternal,
+    asyncRoute(async (req, res) => sendSoldAssetsExport(req, res, "docx")));
+
   app.post("/api/sales", requireInternal, asyncRoute(async (req, res) => {
     const auctionId = requireInteger(req.body.auctionEntryId, "Daftar lelang", { minimum: 1 });
     const quantity = requireInteger(req.body.quantitySold, "Jumlah terjual", { minimum: 1 });
@@ -787,7 +935,8 @@ function createApp({ pool, pin, cookieSecret, production = false }) {
       }
       const { rows } = await client.query(`
         UPDATE sales
-        SET quantity_sold = $1, unit_price = $2, total_price = $3, sale_date = $4, notes = $5
+        SET quantity_sold = $1, unit_price = $2, total_price = $3, sale_date = $4,
+            notes = $5, updated_at = NOW()
         WHERE id = $6 RETURNING *
       `, [quantity, unitPrice, totalPrice, saleDate, notes, id]);
       await client.query("COMMIT");
@@ -830,6 +979,11 @@ function createApp({ pool, pin, cookieSecret, production = false }) {
     })));
   }));
 
+  app.use("/uploads", express.static(photoDirectory, {
+    fallthrough: false,
+    immutable: true,
+    maxAge: "1y"
+  }));
   app.use("/api", (_req, res) => res.status(404).json({ error: "Endpoint tidak ditemukan." }));
   app.get("/", (_req, res) => {
     res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");

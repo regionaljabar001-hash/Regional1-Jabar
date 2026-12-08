@@ -30,7 +30,11 @@ async function start() {
     pin: process.env.REGIONAL2_INTERNAL_PIN,
     cookieSecret: process.env.COOKIE_SECRET,
     production: process.env.NODE_ENV === "production",
-    basePath: process.env.APP_BASE_PATH || ""
+    basePath: process.env.APP_BASE_PATH || "",
+    uploadDir: process.env.UPLOAD_DIR || path.resolve(
+      __dirname,
+      process.env.NODE_ENV === "production" ? "../../uploads" : "../uploads"
+    )
   });
   const port = Number(process.env.PORT || 3011);
   const host = process.env.HOST || "127.0.0.1";
