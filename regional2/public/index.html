@@ -1,0 +1,218 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#153f35">
+  <meta name="app-base-path" content="/regional2">
+  <title>Regional 02 Jabar | Monitoring Aset & Lelang</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="./" aria-label="Regional 02 Jabar">
+      <span class="brand-mark">R2</span>
+      <span><strong>Regional 02 Jabar</strong><small>Monitoring aset & penjualan lelang</small></span>
+    </a>
+    <div class="top-actions">
+      <span id="access-label" class="access-label">Katalog publik</span>
+      <button id="access-button" class="button button-outline" type="button">Masuk internal</button>
+    </div>
+  </header>
+
+  <div class="app-shell">
+    <aside class="sidebar">
+      <p class="nav-heading">MENU UTAMA</p>
+      <nav id="main-nav" aria-label="Menu utama">
+        <a class="nav-item" data-view="dashboard" href="#dashboard"><span>▦</span>Dashboard</a>
+        <a class="nav-item" data-view="branches" href="#branches"><span>⌂</span>Data Cabang</a>
+        <a class="nav-item" data-view="assets" href="#assets"><span>▤</span>Inventaris Aset</a>
+        <a class="nav-item" data-view="inventory-list" href="#inventory-list"><span>☷</span>Daftar Inventaris</a>
+        <a class="nav-item" data-view="auction-input" href="#auction-input"><span>＋</span>Input Lelang</a>
+        <a class="nav-item" data-view="monitoring" href="#monitoring"><span>◷</span>Monitoring Lelang</a>
+        <a class="nav-item" data-view="sales" href="#sales"><span>✓</span>Riwayat Terjual</a>
+        <a class="nav-item" data-view="catalog" href="#catalog"><span>▧</span>Katalog Publik</a>
+        <a class="nav-item" data-view="reports" href="#reports"><span>▥</span>Laporan</a>
+      </nav>
+      <div class="sidebar-note">
+        <span class="status-dot"></span>
+        <span>Stok berkurang setelah penjualan dicatat.</span>
+      </div>
+    </aside>
+
+    <main class="main-content">
+      <section class="page" data-page="login" hidden>
+        <div class="login-card">
+          <div class="login-icon">🔐</div>
+          <p class="eyebrow">AREA INTERNAL</p>
+          <h1>Masuk ke Regional2-Jabar</h1>
+          <p class="muted">Masukkan PIN bersama petugas untuk mengelola aset dan hasil lelang.</p>
+          <form id="login-form" class="form-stack">
+            <label>PIN internal
+              <input name="pin" type="password" minlength="6" autocomplete="current-password" required>
+            </label>
+            <p class="form-message" id="login-message" aria-live="polite"></p>
+            <button class="button button-primary button-full" type="submit">Masuk</button>
+          </form>
+          <a class="text-button" data-view="catalog" href="#catalog">Kembali ke katalog publik</a>
+        </div>
+      </section>
+
+      <section class="page" data-page="dashboard" hidden>
+        <div class="page-heading">
+          <div><p class="eyebrow">RINGKASAN</p><h1>Dashboard aset</h1><p class="muted">Ringkasan stok dan nilai seluruh cabang.</p></div>
+          <span class="date-pill" id="today-label"></span>
+        </div>
+        <div id="dashboard-cards" class="stats-grid"></div>
+        <div class="panel stock-summary">
+          <div class="panel-heading">
+            <div><h2>Komposisi stok aktual</h2><p class="muted">Status seluruh aset berdasarkan data yang tersimpan.</p></div>
+            <span class="live-indicator"><i></i> DATA AKTUAL</span>
+          </div>
+          <div class="stock-summary-total">
+            <strong id="stock-available">0</strong>
+            <span>unit tersedia di seluruh cabang</span>
+          </div>
+          <div id="stock-stack" class="stock-stack" role="img" aria-label="Komposisi stok aktual"></div>
+          <div id="stock-legend" class="stock-legend"></div>
+        </div>
+        <div class="panel">
+          <div class="panel-heading"><div><h2>Rekapitulasi per cabang</h2><p class="muted">Stok tersedia dihitung dari qty awal dikurangi yang benar-benar terjual.</p></div></div>
+          <div class="table-wrap"><table><thead><tr><th>Cabang</th><th>Aset awal</th><th>Masuk lelang</th><th>Terjual</th><th>Tersedia</th><th>Nilai aset</th></tr></thead><tbody id="dashboard-branches"></tbody></table></div>
+        </div>
+      </section>
+
+      <section class="page" data-page="branches" hidden>
+        <div class="page-heading"><div><p class="eyebrow">PENGELOLAAN WILAYAH</p><h1>Data Cabang</h1><p class="muted">Daftar cabang Regional 02 Jabar.</p></div></div>
+        <div class="panel">
+          <div class="panel-heading"><div><h2>Daftar cabang</h2><p class="muted">Cabang baru akan tersedia pada dropdown seluruh form.</p></div></div>
+          <form id="branch-form" class="inline-form"><label>Nama cabang<input name="name" placeholder="Contoh: Kantor Cabang ..." required></label><button class="button button-primary" type="submit">Tambah cabang</button></form>
+          <p class="form-message" id="branch-message" aria-live="polite"></p>
+          <div id="branch-list" class="branch-grid"></div>
+        </div>
+      </section>
+
+      <section class="page" data-page="assets" hidden>
+        <div class="page-heading"><div><p class="eyebrow">DATA BARANG</p><h1>Inventaris Aset</h1><p class="muted">Catat jumlah awal dan nilai aset untuk setiap cabang.</p></div></div>
+        <div class="panel">
+          <div class="panel-heading"><div><h2>Tambah aset</h2><p class="muted">Kode barang harus unik di cabang yang dipilih.</p></div></div>
+          <form id="asset-form" class="form-grid">
+            <label>Cabang<select name="branchId" class="branch-select" required></select></label>
+            <label>Kode barang<input name="code" maxlength="80" required></label>
+            <label class="span-2">Nama barang<input name="name" maxlength="160" required></label>
+            <label>Kategori<input name="category" maxlength="100" placeholder="Contoh: Furniture" required></label>
+            <label>Foto (URL)<input name="photoUrl" type="url" placeholder="https://..."></label>
+            <label>Qty awal<input name="quantityInitial" type="number" min="1" step="1" required></label>
+            <label>Nilai aset per unit (Rp)<input name="assetValuePerUnit" type="number" min="0" step="0.01" value="0" required></label>
+            <label>Kondisi<select name="condition" required><option value="">Pilih kondisi</option><option>Baik</option><option>Rusak ringan</option><option>Rusak berat</option><option>Lainnya</option></select></label>
+            <label class="span-2">Keterangan<textarea name="notes" rows="2"></textarea></label>
+            <div class="span-2 form-footer"><p class="form-message" id="asset-message" aria-live="polite"></p><button class="button button-primary" type="submit">Simpan aset</button></div>
+          </form>
+        </div>
+      </section>
+
+      <section class="page" data-page="inventory-list" hidden>
+        <div class="page-heading"><div><p class="eyebrow">DATA BARANG</p><h1>Daftar Inventaris</h1><p class="muted">Lihat setiap jenis aset dan jumlah stoknya, dikelompokkan per cabang.</p></div></div>
+        <div class="panel">
+          <div class="panel-heading">
+            <div><h2>Inventaris per cabang</h2><p class="muted">Stok tersedia = qty awal − qty terjual. Jumlah tersedia ditampilkan menurut kondisi utama setiap produk.</p></div>
+            <div class="inventory-toolbar">
+              <label class="filter-label">Cabang<select id="inventory-branch" class="branch-select"><option value="">Semua cabang</option></select></label>
+              <div id="inventory-export-actions" class="inventory-export-actions">
+                <button id="inventory-export-pdf" class="button button-outline" type="button">Ekspor PDF</button>
+                <button id="inventory-export-xlsx" class="button button-primary" type="button">Ekspor XLSX</button>
+              </div>
+            </div>
+          </div>
+          <div class="table-wrap"><table><colgroup><col><col><col><col><col><col><col><col><col><col></colgroup><thead><tr><th>Barang</th><th>Baik</th><th>Rusak ringan</th><th>Rusak berat</th><th>Lainnya</th><th>Aset awal</th><th>Belum dilelang</th><th>Lelang belum terjual</th><th>Terjual</th><th>Tersedia</th></tr></thead><tbody id="asset-table"></tbody><tfoot id="inventory-totals"></tfoot></table></div>
+        </div>
+      </section>
+
+      <section class="page" data-page="auction-input" hidden>
+        <div class="page-heading"><div><p class="eyebrow">PENCATATAN LELANG</p><h1>Input Lelang</h1><p class="muted">Mencatat barang yang masuk daftar lelang; stok aset belum berkurang.</p></div></div>
+        <div class="panel narrow-panel">
+          <div class="panel-heading"><div><h2>Daftarkan barang ke lelang</h2><p class="muted">Jumlah tidak boleh melebihi stok yang belum pernah dilelang.</p></div></div>
+          <form id="auction-form" class="form-grid">
+            <label>Cabang<select name="branchId" class="branch-select" required></select></label>
+            <label>Barang<select name="assetId" id="auction-asset" required></select></label>
+            <label>Jumlah masuk lelang<input name="quantityListed" type="number" min="1" step="1" required></label>
+            <label>Tanggal lelang<input name="auctionDate" type="date" required></label>
+            <label>Harga satuan lelang (Rp)<input name="unitPrice" type="number" min="0" step="0.01" required></label>
+            <label>Harga total lelang (Rp)<input name="totalPrice" type="number" min="0" step="0.01" required></label>
+            <label>Jumlah terjual<input name="quantitySold" type="number" min="0" step="1" value="0"></label>
+            <label>Tanggal penjualan<input name="saleDate" type="date"></label>
+            <label>Harga satuan terjual (Rp)<input name="saleUnitPrice" type="number" min="0" step="0.01" value="0"></label>
+            <label>Harga total terjual (Rp)<input name="saleTotalPrice" type="number" min="0" step="0.01" value="0"></label>
+            <label class="span-2">Keterangan lelang / penjualan<textarea name="notes" rows="3"></textarea></label>
+            <div class="span-2 form-footer"><p class="form-message" id="auction-message" aria-live="polite"></p><button class="button button-primary" type="submit">Simpan lelang &amp; hasil penjualan</button></div>
+          </form>
+        </div>
+        <div class="panel">
+          <div class="panel-heading"><div><h2>Data lelang tersimpan</h2><p class="muted">Gunakan tombol Edit untuk memperbaiki data yang salah input.</p></div></div>
+          <div class="table-wrap"><table><thead><tr><th>Tanggal</th><th>Barang</th><th>Jumlah lelang</th><th>Terjual</th><th>Sisa</th><th>Harga satuan</th><th>Harga total</th><th>Aksi</th></tr></thead><tbody id="auction-input-table"></tbody></table></div>
+        </div>
+      </section>
+
+      <section class="page" data-page="monitoring" hidden>
+        <div class="page-heading"><div><p class="eyebrow">STATUS PERSEDIAAN</p><h1>Monitoring Lelang</h1><p class="muted">Pantau barang yang dilelang, terjual, dan masih tersedia.</p></div></div>
+        <div class="panel">
+          <div class="panel-heading"><div><h2>Status setiap daftar lelang</h2><p class="muted">Sisa lelang = jumlah masuk lelang − jumlah terjual.</p></div><label class="filter-label">Cabang<select id="monitor-branch" class="branch-select"><option value="">Semua cabang</option></select></label></div>
+          <div class="table-wrap"><table><thead><tr><th>Tanggal</th><th>Cabang / Barang</th><th>Qty lelang</th><th>Terjual</th><th>Sisa lelang</th><th>Harga total</th><th>Status</th><th>Aksi</th></tr></thead><tbody id="auction-table"></tbody></table></div>
+        </div>
+      </section>
+
+      <section class="page" data-page="sales" hidden>
+        <div class="page-heading"><div><p class="eyebrow">HASIL PENJUALAN</p><h1>Barang Terjual</h1><p class="muted">Setiap pencatatan mengurangi stok berdasarkan jumlah yang benar-benar terjual.</p></div></div>
+        <div class="panel">
+          <div class="panel-heading"><div><h2>Riwayat transaksi terjual</h2><p class="muted">Riwayat pencatatan hasil lelang.</p></div></div>
+          <div class="table-wrap"><table><thead><tr><th>Tanggal</th><th>Cabang / Barang</th><th>Qty terjual</th><th>Harga satuan</th><th>Harga total</th><th>Keterangan</th><th>Aksi</th></tr></thead><tbody id="sales-table"></tbody></table></div>
+        </div>
+      </section>
+
+      <section class="page" data-page="catalog" hidden>
+        <div class="page-heading"><div><p class="eyebrow">TERBUKA UNTUK PUBLIK</p><h1>Katalog Barang Lelang</h1><p class="muted">Barang tersedia dan informasi harga lelang. Katalog ini tidak menyediakan transaksi online.</p></div><button id="catalog-refresh" class="button button-outline" type="button">Muat ulang</button></div>
+        <div class="catalog-toolbar"><label class="search-box"><span>⌕</span><input id="catalog-search" type="search" placeholder="Cari nama, kategori, atau cabang"></label><label>Cabang<select id="catalog-branch"><option value="">Semua cabang</option></select></label></div>
+        <div id="catalog-grid" class="catalog-list"></div>
+        <p id="catalog-empty" class="empty-state" hidden>Belum ada barang tersedia pada katalog.</p>
+      </section>
+
+      <section class="page" data-page="reports" hidden>
+        <div class="page-heading"><div><p class="eyebrow">REKAPITULASI</p><h1>Laporan Cabang</h1><p class="muted">Ringkasan stok dan nilai lelang per cabang.</p></div><button id="report-refresh" class="button button-outline" type="button">Muat ulang</button></div>
+        <div class="panel">
+          <div class="table-wrap"><table><thead><tr><th>Cabang</th><th>Aset awal</th><th>Masuk lelang</th><th>Terjual</th><th>Sisa seluruh aset</th><th>Nilai aset</th><th>Nilai daftar lelang</th></tr></thead><tbody id="report-table"></tbody></table></div>
+        </div>
+      </section>
+
+      <dialog id="auction-edit-dialog" class="edit-dialog">
+        <form id="auction-edit-form" class="form-grid">
+          <input name="id" type="hidden">
+          <div class="span-2"><h2>Edit data lelang</h2><p class="muted">Perbaiki jumlah atau nominal yang salah input.</p></div>
+          <label>Jumlah masuk lelang<input name="quantityListed" type="number" min="1" step="1" required></label>
+          <label>Tanggal lelang<input name="auctionDate" type="date" required></label>
+          <label>Harga satuan lelang (Rp)<input name="unitPrice" type="number" min="0" step="0.01" required></label>
+          <label>Harga total lelang (Rp)<input name="totalPrice" type="number" min="0" step="0.01" required></label>
+          <label class="span-2">Keterangan<textarea name="notes" rows="3"></textarea></label>
+          <div class="span-2 form-footer"><p class="form-message" id="auction-edit-message"></p><div><button class="button button-outline" type="button" data-close-dialog="auction-edit-dialog">Batal</button><button class="button button-primary" type="submit">Simpan perubahan</button></div></div>
+        </form>
+      </dialog>
+
+      <dialog id="sale-edit-dialog" class="edit-dialog">
+        <form id="sale-edit-form" class="form-grid">
+          <input name="id" type="hidden">
+          <div class="span-2"><h2>Edit data penjualan</h2><p class="muted">Perbaiki jumlah atau nominal penjualan.</p></div>
+          <label>Jumlah terjual<input name="quantitySold" type="number" min="1" step="1" required></label>
+          <label>Tanggal penjualan<input name="saleDate" type="date" required></label>
+          <label>Harga satuan (Rp)<input name="unitPrice" type="number" min="0" step="0.01" required></label>
+          <label>Harga total (Rp)<input name="totalPrice" type="number" min="0" step="0.01" required></label>
+          <label class="span-2">Keterangan<textarea name="notes" rows="3"></textarea></label>
+          <div class="span-2 form-footer"><p class="form-message" id="sale-edit-message"></p><div><button class="button button-outline" type="button" data-close-dialog="sale-edit-dialog">Batal</button><button class="button button-primary" type="submit">Simpan perubahan</button></div></div>
+        </form>
+      </dialog>
+
+      <div id="toast" class="toast" role="status" aria-live="polite"></div>
+      <footer class="footer">Regional 02 Jabar <span>•</span> Sistem monitoring aset dan lelang</footer>
+    </main>
+  </div>
+  <script src="app.js" defer></script>
+</body>
+</html>

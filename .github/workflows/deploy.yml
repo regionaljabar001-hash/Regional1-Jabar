@@ -5,6 +5,9 @@ on:
   push:
     branches:
       - main
+    paths-ignore:
+      - 'regional2/**'
+      - '.github/workflows/deploy-regional2.yml'
   workflow_dispatch:
 
 concurrency:
@@ -84,6 +87,7 @@ jobs:
 
           rsync -az --delete \
             --exclude='.git/' \
+            --exclude='regional2/' \
             --exclude='node_modules/' \
             --exclude='.env' \
             --exclude='.env.*' \
