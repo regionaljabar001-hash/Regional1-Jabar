@@ -209,7 +209,7 @@ function renderInventory() {
     : "Belum ada data aset. Tambahkan aset melalui menu Inventaris Aset.";
   $("#asset-table").innerHTML = assets.length
     ? renderAssetRows(assets)
-    : `<tr><td class="empty-cell" colspan="11">${emptyMessage}</td></tr>`;
+    : `<tr><td class="empty-cell" colspan="10">${emptyMessage}</td></tr>`;
 
   const totals = assets.reduce((result, asset) => {
     const condition = inventoryConditions.includes(asset.condition) ? asset.condition : "Lainnya";
@@ -225,13 +225,13 @@ function renderInventory() {
     available: 0, conditions: { "Baik": 0, "Rusak ringan": 0, "Rusak berat": 0, "Lainnya": 0 }
   });
   $("#inventory-totals").innerHTML = `<tr class="inventory-total-row">
-    <th scope="row" colspan="6">TOTAL · ${numberFormat.format(assets.length)} jenis barang</th>
+    <th scope="row" colspan="5">TOTAL · ${numberFormat.format(assets.length)} jenis barang</th>
     <td>${units(totals.initial)}</td><td>${units(totals.unauctioned)}</td>
     <td>${units(totals.auctionUnsold)}</td><td>${units(totals.sold)}</td>
     <td>${units(totals.available)}</td>
   </tr>
   <tr class="inventory-condition-row">
-    <th scope="row" colspan="2">TOTAL KONDISI TERSEDIA</th>
+    <th scope="row" colspan="1">TOTAL KONDISI TERSEDIA</th>
     ${inventoryConditions.map((condition) => `<td class="inventory-condition-total">${units(totals.conditions[condition])}</td>`).join("")}
     <td colspan="5"></td>
   </tr>`;
@@ -243,6 +243,30 @@ async function loadAssetForm() {
   } catch (error) { showToast(error.message, true); }
 }
 
+async function exportInventoryXlsx() {
+  const branchId = $("#inventory-branch").value;
+  const query = branchId ? `?branch_id=${encodeURIComponent(branchId)}` : "";
+  try {
+    const response = await fetch(`/api/assets/export.xlsx${query}`);
+    if (!response.ok) {
+      const data = await response.json().catch(() => ({}));
+      throw new Error(data.error || `Ekspor gagal (${response.status}).`);
+    }
+    const blob = await response.blob();
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = response.headers.get("Content-Disposition")?.match(/filename="([^"]+)"/i)?.[1]
+      || "daftar-inventaris.xlsx";
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  } catch (error) {
+    showToast(error.message, true);
+  }
+}
+
 function renderAssetRows(assets) {
   const groups = new Map();
   for (const asset of assets) {
@@ -251,30 +275,72 @@ function renderAssetRows(assets) {
   }
 
   return [...groups.entries()].map(([branchName, branchAssets]) => {
-    const initialUnits = branchAssets.reduce((total, asset) => total + Number(asset.quantity_initial), 0);
-    const heading = `<tr class="asset-group-row"><td colspan="11"><div class="asset-group-content">
+    const heading = `<tr class="asset-group-row"><td colspan="10"><div class="asset-group-content">
       <span class="asset-group-heading">${escapeHtml(branchName)}</span>
-      <span class="asset-group-meta">${numberFormat.format(branchAssets.length)} jenis barang · ${units(initialUnits)} stok awal</span>
     </div></td></tr>`;
     const rows = branchAssets.map((asset) => `
       <tr>
         <td><span class="table-primary">${escapeHtml(asset.name)}</span><span class="table-secondary">${escapeHtml(asset.code)} · ${escapeHtml(asset.category)}</span></td>
-        <td>${escapeHtml(asset.branch_name)}</td>
         ${inventoryConditions.map((condition) => `<td class="inventory-condition-qty">${numberFormat.format(condition === (inventoryConditions.includes(asset.condition) ? asset.condition : "Lainnya") ? Number(asset.available_units) : 0)}</td>`).join("")}
         <td>${units(asset.quantity_initial)}</td><td>${units(asset.unauctioned_units)}</td>
         <td>${units(asset.auction_unsold_units)}</td><td>${units(asset.sold_units)}</td>
         <td><span class="pill">${units(asset.available_units)}</span></td>
       </tr>`).join("");
-    return heading + rows;
+    const totals = branchAssets.reduce((result, asset) => {
+      const condition = inventoryConditions.includes(asset.condition) ? asset.condition : "Lainnya";
+      result.initial += Number(asset.quantity_initial);
+      result.unauctioned += Number(asset.unauctioned_units);
+      result.auctionUnsold += Number(asset.auction_unsold_units);
+      result.sold += Number(asset.sold_units);
+      result.available += Number(asset.available_units);
+      result.conditions[condition] += Number(asset.available_units);
+      return result;
+    }, {
+      initial: 0,
+      unauctioned: 0,
+      auctionUnsold: 0,
+      sold: 0,
+      available: 0,
+      conditions: { "Baik": 0, "Rusak ringan": 0, "Rusak berat": 0, "Lainnya": 0 }
+    });
+    const subtotal = `<tr class="asset-branch-subtotal">
+      <th scope="row" colspan="1">Subtotal · ${escapeHtml(branchName)} · ${numberFormat.format(branchAssets.length)} jenis</th>
+      ${inventoryConditions.map((condition) => `<td>${units(totals.conditions[condition])}</td>`).join("")}
+      <td>${units(totals.initial)}</td><td>${units(totals.unauctioned)}</td>
+      <td>${units(totals.auctionUnsold)}</td><td>${units(totals.sold)}</td>
+      <td>${units(totals.available)}</td>
+    </tr>`;
+    return heading + rows + subtotal;
   }).join("");
 }
 
 async function loadAuctionForm() {
   try {
     await loadBranchData();
-    state.assets = await api("/api/assets");
+    const [assets, auctions] = await Promise.all([
+      api("/api/assets"),
+      api("/api/auctions")
+    ]);
+    state.assets = assets;
+    state.auctions = auctions;
     populateAssetSelect();
+    renderAuctionInputTable();
   } catch (error) { showToast(error.message, true); }
+}
+
+function renderAuctionInputTable() {
+  $("#auction-input-table").innerHTML = state.auctions.length ? state.auctions.map((auction) => `
+    <tr>
+      <td>${dateLabel(auction.auction_date)}</td>
+      <td><span class="table-primary">${escapeHtml(auction.asset_name)}</span><span class="table-secondary">${escapeHtml(auction.branch_name)} · ${escapeHtml(auction.code)}</span></td>
+      <td>${units(auction.quantity_listed)}</td>
+      <td>${units(auction.quantity_sold)}</td>
+      <td>${units(auction.quantity_unsold)}</td>
+      <td>${money(auction.unit_price)}</td>
+      <td>${money(auction.total_price)}</td>
+      <td><button class="table-action" type="button" data-edit-auction="${auction.id}">Edit</button></td>
+    </tr>
+  `).join("") : '<tr><td class="empty-cell" colspan="8">Belum ada data lelang tersimpan.</td></tr>';
 }
 
 function populateAssetSelect() {
@@ -300,34 +366,24 @@ async function loadMonitoring() {
         <td>${units(auction.quantity_listed)}</td><td>${units(auction.quantity_sold)}</td>
         <td>${units(auction.quantity_unsold)}</td><td>${money(auction.total_price)}</td>
         <td><span class="pill ${auction.quantity_unsold === 0 ? "pill-muted" : auction.quantity_sold > 0 ? "pill-warning" : ""}">${auction.quantity_unsold === 0 ? "Selesai terjual" : auction.quantity_sold > 0 ? "Terjual sebagian" : "Belum terjual"}</span></td>
-      </tr>`).join("") : '<tr><td class="empty-cell" colspan="7">Belum ada barang yang masuk daftar lelang.</td></tr>';
+        <td><button class="table-action" type="button" data-edit-auction="${auction.id}">Edit</button></td>
+      </tr>`).join("") : '<tr><td class="empty-cell" colspan="8">Belum ada barang yang masuk daftar lelang.</td></tr>';
   } catch (error) { showToast(error.message, true); }
 }
 
 async function loadSales() {
   try {
-    await loadBranchData();
-    const [sales, auctions] = await Promise.all([api("/api/sales"), api("/api/auctions")]);
-    state.auctions = auctions;
+    const sales = await api("/api/sales");
+    state.sales = sales;
     $("#sales-table").innerHTML = sales.length ? sales.map((sale) => `
       <tr>
         <td>${dateLabel(sale.sale_date)}</td>
         <td><span class="table-primary">${escapeHtml(sale.asset_name)}</span><span class="table-secondary">${escapeHtml(sale.branch_name)} · ${escapeHtml(sale.code)}</span></td>
         <td>${units(sale.quantity_sold)}</td><td>${money(sale.unit_price)}</td><td>${money(sale.total_price)}</td>
         <td>${escapeHtml(sale.notes || "-")}</td>
-      </tr>`).join("") : '<tr><td class="empty-cell" colspan="6">Belum ada transaksi barang terjual.</td></tr>';
-    populateAuctionSelect();
+        <td><button class="table-action" type="button" data-edit-sale="${sale.id}">Edit</button></td>
+      </tr>`).join("") : '<tr><td class="empty-cell" colspan="7">Belum ada transaksi barang terjual.</td></tr>';
   } catch (error) { showToast(error.message, true); }
-}
-
-function populateAuctionSelect() {
-  const branchId = $("#sale-form [name=branchId]").value;
-  const auctions = state.auctions.filter((auction) =>
-    String(auction.branch_id) === String(branchId) && auction.quantity_unsold > 0
-  );
-  $("#sale-auction").innerHTML = `<option value="">Pilih barang dalam daftar lelang</option>${auctions.map((auction) =>
-    `<option value="${auction.id}">${escapeHtml(auction.code)} — ${escapeHtml(auction.asset_name)} (sisa ${auction.quantity_unsold})</option>`
-  ).join("")}`;
 }
 
 async function loadCatalog() {
@@ -406,6 +462,34 @@ async function submitForm(form, endpoint, messageSelector, successMessage, after
   }
 }
 
+function openAuctionEdit(id) {
+  const auction = state.auctions.find((item) => String(item.id) === String(id));
+  if (!auction) return;
+  const form = $("#auction-edit-form");
+  form.elements.id.value = auction.id;
+  form.elements.quantityListed.value = auction.quantity_listed;
+  form.elements.auctionDate.value = String(auction.auction_date || "").slice(0, 10);
+  form.elements.unitPrice.value = auction.unit_price;
+  form.elements.totalPrice.value = auction.total_price;
+  form.elements.notes.value = auction.notes || "";
+  setMessage($("#auction-edit-message"), "");
+  $("#auction-edit-dialog").showModal();
+}
+
+function openSaleEdit(id) {
+  const sale = (state.sales || []).find((item) => String(item.id) === String(id));
+  if (!sale) return;
+  const form = $("#sale-edit-form");
+  form.elements.id.value = sale.id;
+  form.elements.quantitySold.value = sale.quantity_sold;
+  form.elements.saleDate.value = String(sale.sale_date || "").slice(0, 10);
+  form.elements.unitPrice.value = sale.unit_price;
+  form.elements.totalPrice.value = sale.total_price;
+  form.elements.notes.value = sale.notes || "";
+  setMessage($("#sale-edit-message"), "");
+  $("#sale-edit-dialog").showModal();
+}
+
 function viewFromHash() {
   const view = window.location.hash.slice(1);
   return $$(".page").some((page) => page.dataset.page === view) ? view : "catalog";
@@ -414,6 +498,21 @@ function viewFromHash() {
 window.addEventListener("popstate", () => showView(viewFromHash()));
 
 document.addEventListener("click", (event) => {
+  const auctionEdit = event.target.closest("[data-edit-auction]");
+  if (auctionEdit) {
+    openAuctionEdit(auctionEdit.dataset.editAuction);
+    return;
+  }
+  const saleEdit = event.target.closest("[data-edit-sale]");
+  if (saleEdit) {
+    openSaleEdit(saleEdit.dataset.editSale);
+    return;
+  }
+  const closeDialog = event.target.closest("[data-close-dialog]");
+  if (closeDialog) {
+    document.getElementById(closeDialog.dataset.closeDialog).close();
+    return;
+  }
   const link = event.target.closest("a[data-view]");
   if (!link) return;
   event.preventDefault();
@@ -460,16 +559,40 @@ $("#asset-form").addEventListener("submit", async (event) => {
 
 $("#auction-form").addEventListener("submit", async (event) => {
   event.preventDefault();
-  await submitForm(event.currentTarget, "/api/auctions", "#auction-message", "Barang berhasil masuk daftar lelang.", async () => {
+  await submitForm(event.currentTarget, "/api/auctions", "#auction-message", "Data lelang dan hasil penjualan berhasil disimpan.", async () => {
     await loadAuctionForm();
   });
 });
 
-$("#sale-form").addEventListener("submit", async (event) => {
+$("#auction-edit-form").addEventListener("submit", async (event) => {
   event.preventDefault();
-  await submitForm(event.currentTarget, "/api/sales", "#sale-message", "Hasil penjualan berhasil dicatat; stok telah diperbarui.", async () => {
+  const form = event.currentTarget;
+  const id = form.elements.id.value;
+  const body = Object.fromEntries(new FormData(form).entries());
+  try {
+    await api(`/api/auctions/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify(body) });
+    $("#auction-edit-dialog").close();
+    showToast("Data lelang berhasil diperbarui.");
+    await loadAuctionForm();
+    await loadMonitoring();
+  } catch (error) {
+    setMessage($("#auction-edit-message"), error.message);
+  }
+});
+
+$("#sale-edit-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const id = form.elements.id.value;
+  const body = Object.fromEntries(new FormData(form).entries());
+  try {
+    await api(`/api/sales/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify(body) });
+    $("#sale-edit-dialog").close();
+    showToast("Data penjualan berhasil diperbarui.");
     await loadSales();
-  });
+  } catch (error) {
+    setMessage($("#sale-edit-message"), error.message);
+  }
 });
 
 $("#asset-form [name=branchId]").addEventListener("focus", () => {
@@ -477,15 +600,20 @@ $("#asset-form [name=branchId]").addEventListener("focus", () => {
 });
 
 $("#auction-form [name=branchId]").addEventListener("change", populateAssetSelect);
-$("#sale-form [name=branchId]").addEventListener("change", populateAuctionSelect);
 $("#monitor-branch").addEventListener("change", loadMonitoring);
 $("#inventory-branch").addEventListener("change", renderInventory);
+$("#inventory-export-pdf").addEventListener("click", () => {
+  document.body.classList.add("print-inventory");
+  window.print();
+});
+$("#inventory-export-xlsx").addEventListener("click", exportInventoryXlsx);
+window.addEventListener("afterprint", () => document.body.classList.remove("print-inventory"));
 $("#catalog-search").addEventListener("input", renderCatalog);
 $("#catalog-branch").addEventListener("change", renderCatalog);
 $("#catalog-refresh").addEventListener("click", loadCatalog);
 $("#report-refresh").addEventListener("click", loadReports);
 $("#auction-form [name=auctionDate]").value = localDateValue();
-$("#sale-form [name=saleDate]").value = localDateValue();
+$("#auction-form [name=saleDate]").value = localDateValue();
 $("#today-label").textContent = new Date().toLocaleDateString("id-ID", {
   weekday: "long", day: "numeric", month: "long", year: "numeric"
 });

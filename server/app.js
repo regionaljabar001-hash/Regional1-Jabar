@@ -1,10 +1,226 @@
 const crypto = require("node:crypto");
 const path = require("node:path");
 const express = require("express");
+const JSZip = require("jszip");
 
 const SESSION_COOKIE = "regional01_internal";
-const SESSION_SECONDS = 8 * 60 * 60;
+const SESSION_SECONDS = 30 * 24 * 60 * 60;
 const PIN_SALT = "regional-01-jabar-internal-pin-v1";
+const INVENTORY_CONDITIONS = ["Baik", "Rusak ringan", "Rusak berat", "Lainnya"];
+
+async function getAssets(pool, branchId) {
+  const values = branchId ? [branchId] : [];
+  const branchFilter = branchId ? "WHERE a.branch_id = $1" : "";
+  const { rows } = await pool.query(`
+    WITH auction_totals AS (
+      SELECT asset_id, SUM(quantity_listed)::int AS quantity
+      FROM auction_entries GROUP BY asset_id
+    ), sold_totals AS (
+      SELECT ae.asset_id, SUM(s.quantity_sold)::int AS quantity
+      FROM sales s JOIN auction_entries ae ON ae.id = s.auction_entry_id
+      GROUP BY ae.asset_id
+    )
+    SELECT a.id, a.branch_id, b.name AS branch_name, a.code, a.name, a.category,
+           a.photo_url, a.quantity_initial, a.asset_value_per_unit, a.condition, a.notes,
+           COALESCE(au.quantity, 0)::int AS auctioned_units,
+           COALESCE(st.quantity, 0)::int AS sold_units
+    FROM assets a
+    JOIN branches b ON b.id = a.branch_id
+    LEFT JOIN auction_totals au ON au.asset_id = a.id
+    LEFT JOIN sold_totals st ON st.asset_id = a.id
+    ${branchFilter}
+    ORDER BY b.name, a.name
+  `, values);
+  return rows.map((asset) => ({
+    ...asset,
+    available_units: asset.quantity_initial - asset.sold_units,
+    unauctioned_units: asset.quantity_initial - asset.auctioned_units,
+    auction_unsold_units: asset.auctioned_units - asset.sold_units
+  }));
+}
+
+function summarizeAssets(assets) {
+  const totals = {
+    initial: 0,
+    unauctioned: 0,
+    auctionUnsold: 0,
+    sold: 0,
+    available: 0,
+    conditions: { "Baik": 0, "Rusak ringan": 0, "Rusak berat": 0, "Lainnya": 0 }
+  };
+  for (const asset of assets) {
+    const condition = INVENTORY_CONDITIONS.includes(asset.condition) ? asset.condition : "Lainnya";
+    totals.initial += Number(asset.quantity_initial);
+    totals.unauctioned += Number(asset.unauctioned_units);
+    totals.auctionUnsold += Number(asset.auction_unsold_units);
+    totals.sold += Number(asset.sold_units);
+    totals.available += Number(asset.available_units);
+    totals.conditions[condition] += Number(asset.available_units);
+  }
+  return totals;
+}
+
+function escapeXml(value) {
+  return String(value).replace(/[&<>"']/g, (character) => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&apos;"
+  })[character]);
+}
+
+function columnName(index) {
+  let name = "";
+  while (index > 0) {
+    const remainder = (index - 1) % 26;
+    name = String.fromCharCode(65 + remainder) + name;
+    index = Math.floor((index - 1) / 26);
+  }
+  return name;
+}
+
+function worksheetCell(value, reference, rowStyle = 0) {
+  if (value === null || value === undefined || value === "") return "";
+  const style = typeof value === "number" ? 3 : rowStyle;
+  const styleAttribute = style ? ` s="${style}"` : "";
+  if (typeof value === "number") {
+    return `<c r="${reference}"${styleAttribute}><v>${value}</v></c>`;
+  }
+  return `<c r="${reference}"${styleAttribute} t="inlineStr"><is><t xml:space="preserve">${escapeXml(value)}</t></is></c>`;
+}
+
+async function createInventoryWorkbook(assets, branchLabel) {
+  const totals = summarizeAssets(assets);
+  const groups = new Map();
+  const rows = [
+    { values: ["Daftar Inventaris Aset"], style: 1, merge: true },
+    {
+      values: [`Tanggal ekspor: ${new Date().toISOString().slice(0, 10)} · Filter cabang: ${branchLabel}`],
+      merge: true
+    },
+    { values: [] },
+    {
+      values: [
+        "Barang", "Baik (unit)", "Rusak ringan (unit)", "Rusak berat (unit)",
+        "Lainnya (unit)", "Aset awal (unit)", "Belum dilelang (unit)",
+        "Lelang belum terjual (unit)", "Terjual (unit)", "Tersedia (unit)"
+      ],
+      style: 2
+    }
+  ];
+  for (const asset of assets) {
+    if (!groups.has(asset.branch_name)) groups.set(asset.branch_name, []);
+    groups.get(asset.branch_name).push(asset);
+  }
+
+  for (const [branchName, branchAssets] of groups) {
+    const branchTotals = summarizeAssets(branchAssets);
+    rows.push({
+      values: [branchName],
+      style: 2,
+      merge: true
+    });
+    for (const asset of branchAssets) {
+      const condition = INVENTORY_CONDITIONS.includes(asset.condition) ? asset.condition : "Lainnya";
+      const conditionUnits = INVENTORY_CONDITIONS.map((label) =>
+        label === condition ? Number(asset.available_units) : 0
+      );
+      rows.push({ values: [
+        asset.name,
+        ...conditionUnits,
+        Number(asset.quantity_initial),
+        Number(asset.unauctioned_units),
+        Number(asset.auction_unsold_units),
+        Number(asset.sold_units),
+        Number(asset.available_units)
+      ] });
+    }
+    rows.push({
+      values: [
+        `SUBTOTAL ${branchName} · ${branchAssets.length} jenis barang`,
+        branchTotals.conditions["Baik"],
+        branchTotals.conditions["Rusak ringan"],
+        branchTotals.conditions["Rusak berat"],
+        branchTotals.conditions["Lainnya"],
+        branchTotals.initial,
+        branchTotals.unauctioned,
+        branchTotals.auctionUnsold,
+        branchTotals.sold,
+        branchTotals.available
+      ],
+      style: 2
+    });
+  }
+
+  rows.push({
+    values: [
+      `TOTAL · ${assets.length} jenis barang`,
+      totals.conditions["Baik"],
+      totals.conditions["Rusak ringan"],
+      totals.conditions["Rusak berat"],
+      totals.conditions["Lainnya"],
+      totals.initial,
+      totals.unauctioned,
+      totals.auctionUnsold,
+      totals.sold,
+      totals.available
+    ],
+    style: 2
+  });
+
+  const merges = [];
+  const xmlRows = rows.map((row, rowIndex) => {
+    const rowNumber = rowIndex + 1;
+    if (row.merge) merges.push(`A${rowNumber}:J${rowNumber}`);
+    const cells = row.values.map((value, columnIndex) =>
+      worksheetCell(value, `${columnName(columnIndex + 1)}${rowNumber}`, row.style)
+    ).join("");
+    return `<row r="${rowNumber}">${cells}</row>`;
+  }).join("");
+  const worksheet = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+  <dimension ref="A1:J${rows.length}"/>
+  <sheetViews><sheetView workbookViewId="0"><pane ySplit="4" topLeftCell="A5" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>
+  <sheetFormatPr defaultRowHeight="18"/>
+  <cols><col min="1" max="1" width="30" customWidth="1"/><col min="2" max="2" width="13" customWidth="1"/><col min="3" max="4" width="16" customWidth="1"/><col min="5" max="5" width="13" customWidth="1"/><col min="6" max="7" width="16" customWidth="1"/><col min="8" max="8" width="22" customWidth="1"/><col min="9" max="10" width="14" customWidth="1"/></cols>
+  <sheetData>${xmlRows}</sheetData>
+  <mergeCells count="${merges.length}">${merges.map((merge) => `<mergeCell ref="${merge}"/>`).join("")}</mergeCells>
+  <pageMargins left="0.25" right="0.25" top="0.5" bottom="0.5" header="0.2" footer="0.2"/>
+  <pageSetup orientation="portrait" paperSize="9" fitToWidth="1" fitToHeight="0"/>
+</worksheet>`;
+  const zip = new JSZip();
+  zip.file("[Content_Types].xml", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+  <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
+  <Default Extension="xml" ContentType="application/xml"/>
+  <Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>
+  <Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>
+  <Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>
+</Types>`);
+  zip.file("_rels/.rels", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>
+</Relationships>`);
+  zip.file("xl/workbook.xml", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+  <bookViews><workbookView/></bookViews>
+  <sheets><sheet name="Daftar Inventaris" sheetId="1" r:id="rId1"/></sheets>
+</workbook>`);
+  zip.file("xl/_rels/workbook.xml.rels", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>
+  <Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>
+</Relationships>`);
+  zip.file("xl/styles.xml", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+  <numFmts count="1"><numFmt numFmtId="164" formatCode="#,##0"/></numFmts>
+  <fonts count="3"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="16"/><color rgb="FF153F35"/><name val="Calibri"/></font><font><b/><sz val="11"/><color rgb="FF153F35"/><name val="Calibri"/></font></fonts>
+  <fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FFF0F6F2"/><bgColor indexed="64"/></patternFill></fill></fills>
+  <borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>
+  <cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
+  <cellXfs count="4"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/><xf numFmtId="0" fontId="2" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1"/><xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/></cellXfs>
+  <cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>
+</styleSheet>`);
+  zip.file("xl/worksheets/sheet1.xml", worksheet);
+  return zip.generateAsync({ type: "nodebuffer", compression: "DEFLATE" });
+}
 
 function createApp({ pool, pin, cookieSecret, production = false }) {
   const app = express();
@@ -250,32 +466,35 @@ function createApp({ pool, pin, cookieSecret, production = false }) {
     });
   }));
 
-  app.get("/api/assets", requireInternal, asyncRoute(async (_req, res) => {
-    const { rows } = await pool.query(`
-      WITH auction_totals AS (
-        SELECT asset_id, SUM(quantity_listed)::int AS quantity
-        FROM auction_entries GROUP BY asset_id
-      ), sold_totals AS (
-        SELECT ae.asset_id, SUM(s.quantity_sold)::int AS quantity
-        FROM sales s JOIN auction_entries ae ON ae.id = s.auction_entry_id
-        GROUP BY ae.asset_id
-      )
-      SELECT a.id, a.branch_id, b.name AS branch_name, a.code, a.name, a.category,
-             a.photo_url, a.quantity_initial, a.asset_value_per_unit, a.condition, a.notes,
-             COALESCE(au.quantity, 0)::int AS auctioned_units,
-             COALESCE(st.quantity, 0)::int AS sold_units
-      FROM assets a
-      JOIN branches b ON b.id = a.branch_id
-      LEFT JOIN auction_totals au ON au.asset_id = a.id
-      LEFT JOIN sold_totals st ON st.asset_id = a.id
-      ORDER BY b.name, a.name
-    `);
-    res.json(rows.map((asset) => ({
-      ...asset,
-      available_units: asset.quantity_initial - asset.sold_units,
-      unauctioned_units: asset.quantity_initial - asset.auctioned_units,
-      auction_unsold_units: asset.auctioned_units - asset.sold_units
-    })));
+  app.get("/api/assets/export.xlsx", requireInternal, asyncRoute(async (req, res) => {
+    const branchId = req.query.branch_id
+      ? requireInteger(req.query.branch_id, "Cabang", { minimum: 1 })
+      : null;
+    let branchLabel = "Semua cabang";
+    if (branchId) {
+      const { rows } = await pool.query("SELECT name FROM branches WHERE id = $1", [branchId]);
+      if (!rows.length) {
+        const error = new Error("Cabang tidak ditemukan.");
+        error.status = 404;
+        throw error;
+      }
+      branchLabel = rows[0].name;
+    }
+    const assets = await getAssets(pool, branchId);
+    const buffer = await createInventoryWorkbook(assets, branchLabel);
+    res.set({
+      "Cache-Control": "private, no-store",
+      "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      "Content-Disposition": `attachment; filename="daftar-inventaris-${new Date().toISOString().slice(0, 10)}.xlsx"`
+    });
+    res.send(Buffer.from(buffer));
+  }));
+
+  app.get("/api/assets", requireInternal, asyncRoute(async (req, res) => {
+    const branchId = req.query.branch_id
+      ? requireInteger(req.query.branch_id, "Cabang", { minimum: 1 })
+      : null;
+    res.json(await getAssets(pool, branchId));
   }));
 
   app.post("/api/assets", requireInternal, asyncRoute(async (req, res) => {
@@ -358,7 +577,24 @@ function createApp({ pool, pin, cookieSecret, production = false }) {
     const unitPrice = requireMoney(req.body.unitPrice, "Harga satuan lelang");
     const totalPrice = requireMoney(req.body.totalPrice, "Harga total lelang");
     const auctionDate = requireDate(req.body.auctionDate, "Tanggal lelang");
+    const quantitySold = req.body.quantitySold === undefined || req.body.quantitySold === ""
+      ? 0
+      : requireInteger(req.body.quantitySold, "Jumlah terjual", { minimum: 0 });
+    const saleUnitPrice = req.body.saleUnitPrice === undefined || req.body.saleUnitPrice === ""
+      ? "0.00"
+      : requireMoney(req.body.saleUnitPrice, "Harga satuan terjual");
+    const saleTotalPrice = req.body.saleTotalPrice === undefined || req.body.saleTotalPrice === ""
+      ? "0.00"
+      : requireMoney(req.body.saleTotalPrice, "Harga total terjual");
+    const saleDate = quantitySold > 0
+      ? requireDate(req.body.saleDate, "Tanggal penjualan")
+      : null;
     const notes = String(req.body.notes || "").trim();
+    if (quantitySold > quantity) {
+      const error = new Error("Jumlah terjual tidak boleh melebihi jumlah masuk lelang.");
+      error.status = 400;
+      throw error;
+    }
     const client = await pool.connect();
     try {
       await client.query("BEGIN");
@@ -381,8 +617,71 @@ function createApp({ pool, pin, cookieSecret, production = false }) {
         INSERT INTO auction_entries (asset_id, quantity_listed, unit_price, total_price, auction_date, notes)
         VALUES ($1, $2, $3, $4, $5, $6) RETURNING *
       `, [assetId, quantity, unitPrice, totalPrice, auctionDate, notes]);
+      if (quantitySold > 0) {
+        await client.query(`
+          INSERT INTO sales (auction_entry_id, quantity_sold, unit_price, total_price, sale_date, notes)
+          VALUES ($1, $2, $3, $4, $5, $6)
+        `, [rows[0].id, quantitySold, saleUnitPrice, saleTotalPrice, saleDate, notes]);
+      }
       await client.query("COMMIT");
       res.status(201).json(rows[0]);
+    } catch (error) {
+      await client.query("ROLLBACK");
+      throw error;
+    } finally {
+      client.release();
+    }
+  }));
+
+  app.put("/api/auctions/:id", requireInternal, asyncRoute(async (req, res) => {
+    const id = requireInteger(req.params.id, "ID daftar lelang", { minimum: 1 });
+    const quantity = requireInteger(req.body.quantityListed, "Jumlah masuk lelang", { minimum: 1 });
+    const unitPrice = requireMoney(req.body.unitPrice, "Harga satuan lelang");
+    const totalPrice = requireMoney(req.body.totalPrice, "Harga total lelang");
+    const auctionDate = requireDate(req.body.auctionDate, "Tanggal lelang");
+    const notes = String(req.body.notes || "").trim();
+    const client = await pool.connect();
+    try {
+      await client.query("BEGIN");
+      const current = await client.query(
+        "SELECT ae.asset_id, ae.quantity_listed FROM auction_entries ae WHERE ae.id = $1 FOR UPDATE",
+        [id]
+      );
+      if (!current.rowCount) {
+        const error = new Error("Daftar lelang tidak ditemukan.");
+        error.status = 404;
+        throw error;
+      }
+      const sold = await client.query(
+        "SELECT COALESCE(SUM(quantity_sold), 0)::int AS quantity FROM sales WHERE auction_entry_id = $1",
+        [id]
+      );
+      if (quantity < sold.rows[0].quantity) {
+        const error = new Error("Jumlah masuk lelang tidak boleh lebih kecil dari jumlah yang sudah terjual.");
+        error.status = 409;
+        throw error;
+      }
+      const listed = await client.query(
+        "SELECT COALESCE(SUM(quantity_listed), 0)::int AS quantity FROM auction_entries WHERE asset_id = $1",
+        [current.rows[0].asset_id]
+      );
+      const otherListed = listed.rows[0].quantity - current.rows[0].quantity_listed;
+      const asset = await client.query(
+        "SELECT quantity_initial FROM assets WHERE id = $1",
+        [current.rows[0].asset_id]
+      );
+      if (otherListed + quantity > asset.rows[0].quantity_initial) {
+        const error = new Error("Jumlah masuk lelang melebihi stok aset.");
+        error.status = 409;
+        throw error;
+      }
+      const { rows } = await client.query(`
+        UPDATE auction_entries
+        SET quantity_listed = $1, unit_price = $2, total_price = $3, auction_date = $4, notes = $5
+        WHERE id = $6 RETURNING *
+      `, [quantity, unitPrice, totalPrice, auctionDate, notes, id]);
+      await client.query("COMMIT");
+      res.json(rows[0]);
     } catch (error) {
       await client.query("ROLLBACK");
       throw error;
@@ -447,6 +746,54 @@ function createApp({ pool, pin, cookieSecret, production = false }) {
     }
   }));
 
+  app.put("/api/sales/:id", requireInternal, asyncRoute(async (req, res) => {
+    const id = requireInteger(req.params.id, "ID penjualan", { minimum: 1 });
+    const quantity = requireInteger(req.body.quantitySold, "Jumlah terjual", { minimum: 1 });
+    const unitPrice = requireMoney(req.body.unitPrice, "Harga satuan terjual");
+    const totalPrice = requireMoney(req.body.totalPrice, "Harga total terjual");
+    const saleDate = requireDate(req.body.saleDate, "Tanggal penjualan");
+    const notes = String(req.body.notes || "").trim();
+    const client = await pool.connect();
+    try {
+      await client.query("BEGIN");
+      const current = await client.query(
+        "SELECT s.auction_entry_id FROM sales s WHERE s.id = $1 FOR UPDATE",
+        [id]
+      );
+      if (!current.rowCount) {
+        const error = new Error("Transaksi penjualan tidak ditemukan.");
+        error.status = 404;
+        throw error;
+      }
+      const auctionId = current.rows[0].auction_entry_id;
+      const auction = await client.query(
+        "SELECT quantity_listed FROM auction_entries WHERE id = $1",
+        [auctionId]
+      );
+      const sold = await client.query(
+        "SELECT COALESCE(SUM(quantity_sold), 0)::int AS quantity FROM sales WHERE auction_entry_id = $1 AND id <> $2",
+        [auctionId, id]
+      );
+      if (quantity + sold.rows[0].quantity > auction.rows[0].quantity_listed) {
+        const error = new Error("Jumlah terjual melebihi jumlah yang ada pada daftar lelang.");
+        error.status = 409;
+        throw error;
+      }
+      const { rows } = await client.query(`
+        UPDATE sales
+        SET quantity_sold = $1, unit_price = $2, total_price = $3, sale_date = $4, notes = $5
+        WHERE id = $6 RETURNING *
+      `, [quantity, unitPrice, totalPrice, saleDate, notes, id]);
+      await client.query("COMMIT");
+      res.json(rows[0]);
+    } catch (error) {
+      await client.query("ROLLBACK");
+      throw error;
+    } finally {
+      client.release();
+    }
+  }));
+
   app.get("/api/reports/branches", requireInternal, asyncRoute(async (_req, res) => {
     const { rows } = await pool.query(`
       SELECT b.id, b.name,
@@ -478,8 +825,17 @@ function createApp({ pool, pin, cookieSecret, production = false }) {
   }));
 
   app.use("/api", (_req, res) => res.status(404).json({ error: "Endpoint tidak ditemukan." }));
-  app.use(express.static(path.join(__dirname, "..", "public")));
-  app.get(/.*/, (_req, res) => res.sendFile(path.join(__dirname, "..", "public", "index.html")));
+  app.use(express.static(path.join(__dirname, "..", "public"), {
+    etag: false,
+    maxAge: 0,
+    setHeaders: (res) => {
+      res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");
+    }
+  }));
+  app.get(/.*/, (_req, res) => {
+    res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");
+    res.sendFile(path.join(__dirname, "..", "public", "index.html"));
+  });
 
   return app;
 }

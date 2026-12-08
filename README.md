@@ -43,7 +43,7 @@ Tabel database dibuat saat server pertama kali berjalan. Daftar 17 cabang Region
 ## Akses dan data
 
 - Katalog publik dapat dilihat tanpa PIN dan tidak menyediakan transaksi online.
-- Semua endpoint pengelolaan internal memerlukan sesi PIN bersama. PIN tidak membuat akun atau identitas per petugas.
+- Semua endpoint pengelolaan internal memerlukan sesi PIN bersama yang berlaku selama 30 hari. PIN tidak membuat akun atau identitas per petugas.
 - Untuk deployment, gunakan HTTPS, secret yang kuat, database PostgreSQL terkelola, backup terjadwal, serta pembatasan jaringan/VPN jika halaman internal hanya boleh diakses petugas. Jangan gunakan konfigurasi pengembangan PostgreSQL pada produksi.
 - Foto barang saat ini berupa URL gambar, bukan unggahan file.
 

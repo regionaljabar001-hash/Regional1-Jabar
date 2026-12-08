@@ -49,7 +49,12 @@ test("public catalog is readable, while internal routes require the shared PIN",
   const setCookie = login.headers.get("set-cookie");
   assert.match(setCookie, /HttpOnly/);
   assert.match(setCookie, /SameSite=Strict/);
+  assert.match(setCookie, /Max-Age=2592000(?:;|$)/);
   const cookie = setCookie.split(";")[0];
+  const expires = Number(decodeURIComponent(cookie.split("=")[1]).split(".")[0]);
+  const remaining = expires - Math.floor(Date.now() / 1000);
+  assert.ok(remaining >= 30 * 24 * 60 * 60 - 1);
+  assert.ok(remaining <= 30 * 24 * 60 * 60);
 
   const allowed = await fetch(`${origin}/api/branches`, { headers: { Cookie: cookie } });
   assert.equal(allowed.status, 200);
@@ -70,6 +75,10 @@ test("each menu item is a navigable link", async () => {
   assert.match(assetPage, /id="asset-form"/);
   assert.doesNotMatch(assetPage, /id="asset-table"/);
   assert.match(inventoryPage, /id="inventory-branch"/);
+  assert.match(inventoryPage, /id="inventory-export-pdf"/);
+  assert.match(inventoryPage, /id="inventory-export-xlsx"/);
+  assert.match(inventoryPage, /<colgroup>(?:<col>){10}<\/colgroup>/);
+  assert.doesNotMatch(inventoryPage, /<th>Cabang<\/th>/);
   assert.match(inventoryPage, /id="asset-table"/);
   assert.match(inventoryPage, /id="inventory-totals"/);
   for (const condition of ["Baik", "Rusak ringan", "Rusak berat", "Lainnya"]) {
