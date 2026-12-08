@@ -39,13 +39,9 @@ Menu **Inventaris Aset** menyediakan template dan unggah CSV, hingga 500 aset pe
 
 ## Deployment
 
-Workflow `.github/workflows/deploy-regional2.yml` melakukan test dan deploy terpisah ke `/opt/regional2-jabar`. Sebelum deploy pertama, siapkan di VPS:
+Workflow `.github/workflows/deploy-regional2.yml` melakukan test, provisioning, dan deploy terpisah ke `/opt/regional2-jabar`. Atur secret GitHub Actions `REGIONAL2_INTERNAL_PIN` ke PIN Regional 02 yang berbeda dari `INTERNAL_PIN` di `/etc/regional1-jabar.env`. Akun SSH deploy memerlukan akses `sudo` non-interaktif sementara untuk membuat database PostgreSQL terpisah, file environment, service `regional2-jabar.service`, dan route HTTPS Nginx `/regional2/`. Workflow tidak mencetak nilai rahasia. Setelah deploy berhasil, hak admin sementara dapat dicabut.
 
-- Database PostgreSQL baru yang khusus untuk Regional 02 dan `/etc/regional2-jabar.env` dengan `DATABASE_URL`, `REGIONAL2_INTERNAL_PIN`, `COOKIE_SECRET`, `NODE_ENV=production`, `PORT=3011`, `HOST=127.0.0.1`, dan `APP_BASE_PATH=/regional2`. Isi `REGIONAL2_INTERNAL_PIN` dengan nilai berbeda dari `INTERNAL_PIN` di `/etc/regional1-jabar.env`.
-- Service `regional2-jabar.service` yang membaca file environment tersebut dan menjalankan aplikasi dari `/opt/regional2-jabar/app`.
-- Route Nginx untuk `/regional2/` ke `http://127.0.0.1:3011/`, beserta redirect `/regional2` ke `/regional2/`.
-
-Workflow memeriksa prasyarat ini tanpa mencetak nilai rahasia dan berhenti jika belum tersedia. Jangan menyimpan kredensial produksi di repository.
+Jangan menyimpan kredensial produksi di repository.
 
 ## Aturan stok
 

@@ -38,6 +38,12 @@ jobs:
       - name: Run Tests
         run: npm test
 
+      - name: Validate deployment scripts
+        run: |
+          bash -n deploy/provision-vps.sh
+          python3 -m py_compile deploy/nginx_route.py deploy/test_nginx_route.py
+          python3 -m unittest discover -s deploy -p 'test_*.py' -v
+
   deploy:
     name: Deploy Regional 02 to VPS
     needs: test
@@ -65,6 +71,34 @@ jobs:
 
           printf '%s\n' "$VPS_HOST_KEY" > ~/.ssh/known_hosts
           chmod 600 ~/.ssh/known_hosts
+
+      - name: Provision Regional 02 VPS
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          VPS_PORT: ${{ secrets.VPS_PORT }}
+          REGIONAL2_INTERNAL_PIN: ${{ secrets.REGIONAL2_INTERNAL_PIN }}
+        run: |
+          set -euo pipefail
+
+          : "${VPS_HOST:?VPS_HOST belum diatur}"
+          : "${VPS_USER:?VPS_USER belum diatur}"
+          : "${REGIONAL2_INTERNAL_PIN:?Secret REGIONAL2_INTERNAL_PIN belum diatur}"
+          VPS_PORT="${VPS_PORT:-22}"
+
+          {
+            printf 'set -euo pipefail\n'
+            printf 'export REGIONAL2_INTERNAL_PIN=%q\n' "$REGIONAL2_INTERNAL_PIN"
+            printf 'export R2_PROVISION_DIR="$(mktemp -d /run/regional2-provision.XXXXXX)"\n'
+            printf "cat > \"\$R2_PROVISION_DIR/nginx_route.py\" <<'NGINX_ROUTE_PY'\n"
+            cat regional2/deploy/nginx_route.py
+            printf '\nNGINX_ROUTE_PY\n'
+            cat regional2/deploy/provision-vps.sh
+          } | ssh -i ~/.ssh/id_ed25519 \
+            -p "$VPS_PORT" \
+            -o BatchMode=yes \
+            -o StrictHostKeyChecking=yes \
+            "$VPS_USER@$VPS_HOST" 'sudo -n /bin/bash -s'
 
       - name: Check VPS prerequisites
         env:
@@ -299,3 +333,38 @@ jobs:
           echo "DEPLOYMENT BERHASIL: $DEPLOY_ID"
           sudo -n /usr/bin/systemctl status regional2-jabar.service
           REMOTE_SCRIPT
+
+      - name: Verify public Regional 02 URL and PIN
+        env:
+          REGIONAL2_INTERNAL_PIN: ${{ secrets.REGIONAL2_INTERNAL_PIN }}
+        run: |
+          set -euo pipefail
+
+          : "${REGIONAL2_INTERNAL_PIN:?Secret REGIONAL2_INTERNAL_PIN belum diatur}"
+          BASE_URL=https://cmsmaju.my.id/regional2
+          RESPONSE_DIR="$(mktemp -d)"
+          trap 'rm -rf "$RESPONSE_DIR"' EXIT
+
+          HOME_STATUS="$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' "$BASE_URL/")"
+          CATALOG_STATUS="$(curl --silent --show-error --output "$RESPONSE_DIR/catalog.json" --write-out '%{http_code}' "$BASE_URL/api/public/branches")"
+          INTERNAL_STATUS="$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' "$BASE_URL/api/branches")"
+
+          test "$HOME_STATUS" = 200
+          test "$CATALOG_STATUS" = 200
+          test "$INTERNAL_STATUS" = 401
+          python3 -c 'import json,sys; assert isinstance(json.load(open(sys.argv[1])), list)' "$RESPONSE_DIR/catalog.json"
+
+          printf '{"pin":"%s"}' "$REGIONAL2_INTERNAL_PIN" |
+            curl --silent --show-error \
+              --dump-header "$RESPONSE_DIR/auth.headers" \
+              --output "$RESPONSE_DIR/auth.json" \
+              --write-out '%{http_code}' \
+              --header 'Content-Type: application/json' \
+              --data-binary @- \
+              "$BASE_URL/api/auth" > "$RESPONSE_DIR/auth.status"
+
+          test "$(cat "$RESPONSE_DIR/auth.status")" = 200
+          grep -Fq '{"authenticated":true}' "$RESPONSE_DIR/auth.json"
+          grep -Eiq '^set-cookie: regional02_internal=.*; path=/regional2;.*httponly;.*samesite=strict;.*secure' "$RESPONSE_DIR/auth.headers"
+
+          echo "URL Regional 02, katalog publik, proteksi PIN, dan cookie produksi terverifikasi."
