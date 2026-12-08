@@ -7,12 +7,38 @@ on:
       - main
   workflow_dispatch:
 
+concurrency:
+  group: regional1-jabar-production
+  cancel-in-progress: false
+
 jobs:
-  deploy:
+  test:
+    name: Test Application
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout repository
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install Dependencies
+        run: npm ci
+
+      - name: Run Tests
+        run: npm test
+
+  deploy:
+    name: Deploy to VPS
+    needs: test
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Repository
         uses: actions/checkout@v4
 
       - name: Setup SSH
@@ -20,6 +46,11 @@ jobs:
           VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
           VPS_HOST_KEY: ${{ secrets.VPS_HOST_KEY }}
         run: |
+          set -euo pipefail
+
+          test -n "$VPS_SSH_KEY"
+          test -n "$VPS_HOST_KEY"
+
           mkdir -p ~/.ssh
           chmod 700 ~/.ssh
 
@@ -29,11 +60,175 @@ jobs:
           printf '%s\n' "$VPS_HOST_KEY" > ~/.ssh/known_hosts
           chmod 600 ~/.ssh/known_hosts
 
-      - name: Test VPS connection
+      - name: Upload Application
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          VPS_PORT: ${{ secrets.VPS_PORT }}
+          DEPLOY_SHA: ${{ github.sha }}
         run: |
-          ssh \
-            -i ~/.ssh/id_ed25519 \
-            -p "${{ secrets.VPS_PORT }}" \
+          set -euo pipefail
+
+          : "${VPS_HOST:?VPS_HOST belum diatur}"
+          : "${VPS_USER:?VPS_USER belum diatur}"
+
+          VPS_PORT="${VPS_PORT:-22}"
+          RELEASE="/opt/regional1-jabar/releases/$DEPLOY_SHA"
+
+          ssh -i ~/.ssh/id_ed25519 \
+            -p "$VPS_PORT" \
+            -o BatchMode=yes \
             -o StrictHostKeyChecking=yes \
-            "${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }}" \
-            "echo SSH_CONNECTED"
+            "$VPS_USER@$VPS_HOST" \
+            "mkdir -p '$RELEASE'"
+
+          rsync -az --delete \
+            --exclude='.git/' \
+            --exclude='node_modules/' \
+            --exclude='.env' \
+            --exclude='.env.*' \
+            -e "ssh -i ~/.ssh/id_ed25519 -p $VPS_PORT -o BatchMode=yes -o StrictHostKeyChecking=yes" \
+            ./ "$VPS_USER@$VPS_HOST:$RELEASE/"
+
+      - name: Activate Release and Rollback
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          VPS_PORT: ${{ secrets.VPS_PORT }}
+          DEPLOY_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+
+          VPS_PORT="${VPS_PORT:-22}"
+
+          ssh -i ~/.ssh/id_ed25519 \
+            -p "$VPS_PORT" \
+            -o BatchMode=yes \
+            -o StrictHostKeyChecking=yes \
+            "$VPS_USER@$VPS_HOST" \
+            "bash -s -- '$DEPLOY_SHA'" <<'REMOTE_SCRIPT'
+
+          set -Eeuo pipefail
+
+          DEPLOY_ID="$1"
+
+          BASE="/opt/regional1-jabar"
+          APP="$BASE/app"
+          RELEASE="$BASE/releases/$DEPLOY_ID"
+          BACKUPS="$BASE/backups"
+          BACKUP="$BACKUPS/app-$DEPLOY_ID.tar.gz"
+          FAILED="$BACKUPS/failed-app-$DEPLOY_ID"
+
+          echo "Memeriksa file deployment..."
+
+          test -d "$RELEASE"
+          test -f "$RELEASE/package.json"
+          test -f "$RELEASE/server/index.js"
+          test -f "$RELEASE/server/schema.sql"
+          test -f "$APP/package.json"
+          test -f /etc/regional1-jabar.env
+
+          mkdir -p "$BACKUPS"
+
+          echo "Memasang dependensi produksi..."
+
+          cd "$RELEASE"
+          npm ci --omit=dev
+
+          echo "Membuat backup aplikasi sebelumnya..."
+
+          tar -czf "$BACKUP" \
+            --exclude='./node_modules' \
+            --exclude='./.git' \
+            --exclude='./.env' \
+            -C "$APP" .
+
+          echo "Mengaktifkan versi baru..."
+
+          rm -rf "$FAILED"
+          mv "$APP" "$FAILED"
+          mv "$RELEASE" "$APP"
+
+          echo "Restart service..."
+
+          if ! sudo -n /usr/bin/systemctl restart regional1-jabar.service; then
+
+            echo "Restart gagal. Rollback dimulai..."
+
+            rm -rf "$APP"
+            mkdir -p "$APP"
+
+            tar -xzf "$BACKUP" -C "$APP"
+
+            cd "$APP"
+            npm ci --omit=dev
+
+            sudo -n /usr/bin/systemctl restart regional1-jabar.service
+
+            rm -rf "$FAILED"
+
+            exit 1
+          fi
+
+          echo "Memeriksa kesehatan aplikasi..."
+
+          HEALTH_OK=0
+
+          for attempt in $(seq 1 30); do
+
+            if curl --silent --fail \
+              http://127.0.0.1:3010/ \
+              -o /dev/null; then
+
+              HEALTH_OK=1
+              break
+
+            fi
+
+            sleep 2
+          done
+
+          if [ "$HEALTH_OK" -ne 1 ]; then
+
+            echo "Health check gagal. Rollback dimulai..."
+
+            rm -rf "$APP"
+            mkdir -p "$APP"
+
+            tar -xzf "$BACKUP" -C "$APP"
+
+            cd "$APP"
+            npm ci --omit=dev
+
+            sudo -n /usr/bin/systemctl restart regional1-jabar.service
+
+            rm -rf "$FAILED"
+
+            for attempt in $(seq 1 30); do
+
+              if curl --silent --fail \
+                http://127.0.0.1:3010/ \
+                -o /dev/null; then
+
+                echo "Rollback berhasil."
+                exit 1
+
+              fi
+
+              sleep 2
+            done
+
+            echo "PERINGATAN: Rollback dilakukan, tetapi aplikasi belum sehat."
+
+            sudo -n /usr/bin/systemctl status regional1-jabar.service || true
+
+            exit 1
+          fi
+
+          rm -rf "$FAILED"
+
+          echo "DEPLOYMENT BERHASIL: $DEPLOY_ID"
+
+          sudo -n /usr/bin/systemctl status regional1-jabar.service
+
+          REMOTE_SCRIPT
