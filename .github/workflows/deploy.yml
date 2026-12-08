@@ -117,7 +117,7 @@ jobs:
           RELEASE="$BASE/releases/$DEPLOY_ID"
           BACKUPS="$BASE/backups"
           BACKUP="$BACKUPS/app-$DEPLOY_ID.tar.gz"
-          FAILED="$BACKUPS/failed-app-$DEPLOY_ID"
+          FAILED="$BACKUPS/failed-app-$DEPLOY_ID-$(date +%s)-$$"
 
           echo "Memeriksa file deployment..."
 
@@ -145,7 +145,6 @@ jobs:
 
           echo "Mengaktifkan versi baru..."
 
-          rm -rf "$FAILED"
           mv "$APP" "$FAILED"
           mv "$RELEASE" "$APP"
 
@@ -164,8 +163,6 @@ jobs:
             npm ci --omit=dev
 
             sudo -n /usr/bin/systemctl restart regional1-jabar.service
-
-            rm -rf "$FAILED"
 
             exit 1
           fi
@@ -202,8 +199,6 @@ jobs:
 
             sudo -n /usr/bin/systemctl restart regional1-jabar.service
 
-            rm -rf "$FAILED"
-
             for attempt in $(seq 1 30); do
 
               if curl --silent --fail \
@@ -224,8 +219,6 @@ jobs:
 
             exit 1
           fi
-
-          rm -rf "$FAILED"
 
           echo "DEPLOYMENT BERHASIL: $DEPLOY_ID"
 
