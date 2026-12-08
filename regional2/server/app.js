@@ -21,6 +21,14 @@ const SESSION_COOKIE = "regional02_internal";
 const SESSION_MONTHS = 5;
 const PIN_SALT = "regional-02-jabar-internal-pin-v1";
 const INVENTORY_CONDITIONS = ["Baik", "Rusak ringan", "Rusak berat", "Lainnya"];
+const ASSET_CATEGORIES = [
+  "Inventaris Kantor",
+  "Perlengkapan Tidur",
+  "Elektronik",
+  "Furniture",
+  "Keamanan",
+  "Peralatan Dapur"
+];
 
 function addCalendarMonths(value, months) {
   const date = new Date(value);
@@ -322,6 +330,16 @@ function createApp({
     return String(value).trim();
   }
 
+  function requireAssetCategory(value) {
+    const category = requireValue(value, "Kategori");
+    if (!ASSET_CATEGORIES.includes(category)) {
+      const error = new Error("Kategori harus dipilih dari daftar yang tersedia.");
+      error.status = 400;
+      throw error;
+    }
+    return category;
+  }
+
   function requireInteger(value, label, { minimum = 0 } = {}) {
     const number = Number(value);
     if (!Number.isSafeInteger(number) || number < minimum || number > 2147483647) {
@@ -360,7 +378,7 @@ function createApp({
       branchId: requireInteger(body.branchId, "Cabang", { minimum: 1 }),
       code: requireCode ? requireValue(body.code, "Kode barang") : null,
       name: requireValue(body.name, "Nama barang"),
-      category: requireValue(body.category, "Kategori"),
+      category: requireAssetCategory(body.category),
       photoUrl: String(body.photoUrl || "").trim(),
       quantityInitial: requireInteger(body.quantityInitial, "Qty awal", { minimum: 1 }),
       assetValuePerUnit: requireMoney(body.assetValuePerUnit, "Nilai aset per unit"),

@@ -204,6 +204,28 @@ test("Regional 2 uploaded photos use the regional URL prefix", async () => {
   });
   const cookie = login.headers.get("set-cookie").split(";")[0];
   const image = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x00, 0xff, 0xd9]);
+
+  for (const [category, expectedError] of [
+    ["", "Kategori wajib diisi."],
+    ["Kategori lain", "Kategori harus dipilih dari daftar yang tersedia."]
+  ]) {
+    const rejected = await fetch(`${origin}/api/assets`, {
+      method: "POST",
+      headers: { Cookie: cookie, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        branchId: "1",
+        name: "Aset tanpa kategori valid",
+        category,
+        quantityInitial: "1",
+        assetValuePerUnit: "0",
+        condition: "Baik"
+      })
+    });
+    assert.equal(rejected.status, 400);
+    assert.deepEqual(await rejected.json(), { error: expectedError });
+  }
+  assert.equal(insertedAssetValues, undefined);
+
   const response = await fetch(`${origin}/api/assets`, {
     method: "POST",
     headers: { Cookie: cookie, "Content-Type": "application/json" },
