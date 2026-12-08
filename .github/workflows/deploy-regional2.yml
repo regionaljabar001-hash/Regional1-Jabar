@@ -88,6 +88,43 @@ jobs:
           ENV_FILE=/etc/regional2-jabar.env
           UNIT=regional2-jabar.service
 
+          echo "Memeriksa kemampuan provisioning VPS tanpa membaca rahasia..."
+          printf 'Pengguna deploy: '
+          id -un
+          if sudo -n -l >/dev/null 2>&1; then
+            echo "Sudo tersedia."
+          else
+            echo "Sudo tidak tersedia tanpa kata sandi."
+          fi
+          for command_name in psql docker nginx node npm python3; do
+            if command -v "$command_name" >/dev/null 2>&1; then
+              printf '%s: tersedia\n' "$command_name"
+            else
+              printf '%s: tidak tersedia\n' "$command_name"
+            fi
+          done
+          if sudo -n -u postgres /usr/bin/psql -d postgres -Atqc 'SELECT current_user' >/dev/null 2>&1; then
+            echo "Akses admin PostgreSQL tersedia."
+          else
+            echo "Akses admin PostgreSQL tidak tersedia."
+          fi
+          if command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
+            echo "Daemon Docker tersedia."
+          else
+            echo "Daemon Docker tidak tersedia."
+          fi
+          if sudo -n /usr/bin/systemctl show regional1-jabar.service \
+            -p FragmentPath -p User -p Group -p WorkingDirectory --no-pager >/dev/null 2>&1; then
+            echo "Service Regional 1 terdeteksi."
+          else
+            echo "Informasi service Regional 1 tidak dapat dibaca."
+          fi
+          if sudo -n /usr/sbin/nginx -T >/dev/null 2>&1; then
+            echo "Konfigurasi Nginx dapat diperiksa."
+          else
+            echo "Konfigurasi Nginx tidak dapat diperiksa."
+          fi
+
           if [ ! -f "$ENV_FILE" ]; then
             echo "Prasyarat belum siap: $ENV_FILE belum ada."
             exit 1
