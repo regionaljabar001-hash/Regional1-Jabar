@@ -8,7 +8,7 @@ Source code, database, cookie sesi, dan konfigurasi deployment Regional 02 terpi
 Persyaratan: Node.js 20+ dan Docker Desktop.
 
 1. Salin `.env.example` menjadi `.env`.
-2. Isi `INTERNAL_PIN` dengan PIN minimal 6 karakter.
+2. Isi `REGIONAL2_INTERNAL_PIN` dengan PIN Regional 02 minimal 6 karakter dan pastikan nilainya berbeda dari PIN Regional 01.
 3. Isi `COOKIE_SECRET` dengan secret acak minimal 32 karakter. Untuk membuatnya:
 
    ```powershell
@@ -41,7 +41,7 @@ Menu **Inventaris Aset** menyediakan template dan unggah CSV, hingga 500 aset pe
 
 Workflow `.github/workflows/deploy-regional2.yml` melakukan test dan deploy terpisah ke `/opt/regional2-jabar`. Sebelum deploy pertama, siapkan di VPS:
 
-- Database PostgreSQL baru yang khusus untuk Regional 02 dan `/etc/regional2-jabar.env` dengan `DATABASE_URL`, `INTERNAL_PIN`, `COOKIE_SECRET`, `NODE_ENV=production`, `PORT=3011`, `HOST=127.0.0.1`, dan `APP_BASE_PATH=/regional2`.
+- Database PostgreSQL baru yang khusus untuk Regional 02 dan `/etc/regional2-jabar.env` dengan `DATABASE_URL`, `REGIONAL2_INTERNAL_PIN`, `COOKIE_SECRET`, `NODE_ENV=production`, `PORT=3011`, `HOST=127.0.0.1`, dan `APP_BASE_PATH=/regional2`. Isi `REGIONAL2_INTERNAL_PIN` dengan nilai berbeda dari `INTERNAL_PIN` di `/etc/regional1-jabar.env`.
 - Service `regional2-jabar.service` yang membaca file environment tersebut dan menjalankan aplikasi dari `/opt/regional2-jabar/app`.
 - Route Nginx untuk `/regional2/` ke `http://127.0.0.1:3011/`, beserta redirect `/regional2` ke `/regional2/`.
 

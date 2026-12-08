@@ -5,18 +5,18 @@ const path = require("node:path");
 const { Pool } = require("pg");
 const { createApp } = require("./app");
 
-const required = ["DATABASE_URL", "INTERNAL_PIN", "COOKIE_SECRET"];
+const required = ["DATABASE_URL", "REGIONAL2_INTERNAL_PIN", "COOKIE_SECRET"];
 const missing = required.filter((key) => !process.env[key]);
 if (missing.length) {
   throw new Error(`Missing required environment variables: ${missing.join(", ")}`);
 }
-if (process.env.INTERNAL_PIN.length < 6) {
-  throw new Error("INTERNAL_PIN must be at least 6 characters.");
+if (process.env.REGIONAL2_INTERNAL_PIN.length < 6) {
+  throw new Error("REGIONAL2_INTERNAL_PIN must be at least 6 characters.");
 }
 if (process.env.COOKIE_SECRET.length < 32) {
   throw new Error("COOKIE_SECRET must be at least 32 characters.");
 }
-if (process.env.INTERNAL_PIN === "change-this-pin" || process.env.COOKIE_SECRET.startsWith("replace-")) {
+if (process.env.REGIONAL2_INTERNAL_PIN === "change-this-pin" || process.env.COOKIE_SECRET.startsWith("replace-")) {
   throw new Error("Replace the example PIN and cookie secret before starting the application.");
 }
 
@@ -27,7 +27,7 @@ async function start() {
 
   const app = createApp({
     pool,
-    pin: process.env.INTERNAL_PIN,
+    pin: process.env.REGIONAL2_INTERNAL_PIN,
     cookieSecret: process.env.COOKIE_SECRET,
     production: process.env.NODE_ENV === "production",
     basePath: process.env.APP_BASE_PATH || ""

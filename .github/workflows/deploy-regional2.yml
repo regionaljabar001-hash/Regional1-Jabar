@@ -93,7 +93,7 @@ jobs:
             exit 1
           fi
 
-          for variable in DATABASE_URL INTERNAL_PIN COOKIE_SECRET NODE_ENV PORT HOST APP_BASE_PATH; do
+          for variable in DATABASE_URL REGIONAL2_INTERNAL_PIN COOKIE_SECRET NODE_ENV PORT HOST APP_BASE_PATH; do
             if ! grep -Eq "^${variable}=.+" "$ENV_FILE"; then
               echo "Prasyarat belum siap: $variable belum diatur di $ENV_FILE."
               exit 1
