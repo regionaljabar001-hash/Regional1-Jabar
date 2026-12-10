@@ -12,15 +12,32 @@ let insertedAssetValues;
 let insertedAssetSql;
 let reportQueryValues;
 let reportQuerySql;
-const reportRows = [{
-  branch_name: "Kantor Cabang Bekasi",
-  sold_date: "2026-06-01",
-  transaction_count: 2,
-  sold_value: "20000.00"
-}];
+const reportRows = [
+  {
+    branch_name: "Kantor Cabang Bekasi",
+    asset_name: "Regulator Gas",
+    sold_date: "2026-06-02",
+    transaction_count: 1,
+    sold_value: "25000.00"
+  },
+  {
+    branch_name: "Kantor Cabang Bekasi",
+    asset_name: "Kompor Gas",
+    sold_date: "2026-06-01",
+    transaction_count: 1,
+    sold_value: "75000.00"
+  },
+  {
+    branch_name: "Kantor Cabang Bekasi",
+    asset_name: "Lemari Pakaian",
+    sold_date: "2026-06-01",
+    transaction_count: 1,
+    sold_value: "200000.00"
+  }
+];
 const reportTotals = {
-  transaction_count: 2,
-  total_value: "20000.00",
+  transaction_count: 3,
+  total_value: "300000.00",
   last_updated_at: "2026-06-01T12:00:00.000Z"
 };
 const pool = {
@@ -168,11 +185,13 @@ test("sold-asset reports require the Regional 1 session and only query the Regio
   assert.deepEqual(reportQueryValues, ["2026-01-01", "2026-12-31", 1]);
   assert.match(reportQuerySql, /ae\.total_price \* s\.quantity_sold \/ ae\.quantity_listed/);
   assert.match(reportQuerySql, /SUM\(sold_value\)/);
+  assert.match(reportQuerySql, /GROUP BY branch_id, branch_name, asset_id, asset_name, sale_date/);
   const data = await response.json();
   assert.equal(data.region, "Regional 1 Jawa Barat");
   assert.equal(data.branchLabel, "Kantor Cabang Bekasi");
-  assert.deepEqual(data.totals, { transactionCount: 2, totalValue: "20000.00" });
-  assert.equal(data.rows[0].sold_date, "2026-06-01");
+  assert.deepEqual(data.totals, { transactionCount: 3, totalValue: "300000.00" });
+  assert.deepEqual(data.rows.map((row) => row.asset_name), ["Regulator Gas", "Kompor Gas", "Lemari Pakaian"]);
+  assert.equal(data.rows[0].sold_date, "2026-06-02");
   assert.equal(data.lastUpdatedAt, reportTotals.last_updated_at);
 });
 
@@ -195,6 +214,9 @@ test("sold-asset reports export valid PDF, Excel, and Word documents", async () 
   assert.equal(excel.status, 200);
   const excelZip = await JSZip.loadAsync(await excel.arrayBuffer());
   assert.ok(excelZip.file("xl/worksheets/sheet1.xml"));
+  const excelSheet = await excelZip.file("xl/worksheets/sheet1.xml").async("string");
+  assert.match(excelSheet, /Nama Produk/);
+  assert.match(excelSheet, /Lemari Pakaian/);
   assert.ok(excelZip.file("xl/media/cms-maju-logo.jpg"));
   assert.ok(excelZip.file("xl/drawings/drawing1.xml"));
 
@@ -203,6 +225,8 @@ test("sold-asset reports export valid PDF, Excel, and Word documents", async () 
   const wordZip = await JSZip.loadAsync(await word.arrayBuffer());
   const wordDocument = await wordZip.file("word/document.xml").async("string");
   assert.match(wordDocument, /FORM LAPORAN ASET CABANG TERJUAL/);
+  assert.match(wordDocument, /Nama Produk/);
+  assert.match(wordDocument, /Lemari Pakaian/);
   assert.match(wordDocument, /r:embed="rId1"/);
   assert.ok(wordZip.file("word/media/cms-maju-logo.jpg"));
   assert.doesNotMatch(wordDocument, /\bTTD\b/);

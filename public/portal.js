@@ -130,10 +130,11 @@ function renderReport(report) {
       <tr>
         <td>${numberFormat.format(index + 1)}</td>
         <td>${escapeHtml(row.branch_name)}</td>
+        <td>${escapeHtml(row.asset_name)}</td>
         <td>${escapeHtml(formatDate(row.sold_date))}</td>
         <td class="report-currency">${currencyFormat.format(Number(row.sold_value || 0))}</td>
       </tr>`).join("")
-    : '<tr><td class="report-empty" colspan="4">Data transaksi belum tersedia untuk filter yang dipilih.</td></tr>';
+    : '<tr><td class="report-empty" colspan="5">Data transaksi belum tersedia untuk filter yang dipilih.</td></tr>';
   const signatures = (selectedRegion === "regional1"
     ? [
       ["Tri Setya Y", "Supervisor Admin"],

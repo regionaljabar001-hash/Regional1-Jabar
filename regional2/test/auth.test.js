@@ -14,6 +14,7 @@ let salesQueryValues;
 let reportQueryValues;
 const reportRows = [{
   branch_name: "Kantor Cabang Bekasi",
+  asset_name: "Laptop",
   sold_date: "2026-06-02",
   transaction_count: 1,
   sold_value: "30000.00"

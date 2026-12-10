@@ -277,7 +277,7 @@ h1 span { color: #176b50; }
 .report-totals span { color: #71807a; font-size: 11px; }
 .report-totals strong { font-size: 18px; margin-top: 5px; }
 .report-table-wrap { overflow-x: auto; }
-.report-table { border-collapse: collapse; min-width: 660px; text-align: left; width: 100%; }
+.report-table { border-collapse: collapse; min-width: 760px; text-align: left; width: 100%; }
 .report-table th, .report-table td { border-bottom: 1px solid #e5ebe7; padding: 12px 10px; }
 .report-table th { background: #176b50; color: #fff; font-size: 10px; letter-spacing: .3px; white-space: nowrap; }
 .report-table td { font-size: 12px; }
