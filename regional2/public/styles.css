@@ -328,6 +328,7 @@ input::placeholder, textarea::placeholder { color: #a2ada7; }
 .edit-dialog h2 { font-size: 18px; margin: 0 0 5px; }
 .table-action { border: 0; color: #246b59; cursor: pointer; font-size: 11px; font-weight: 700; padding: 4px 6px; background: transparent; }
 .table-action:hover { text-decoration: underline; }
+.inventory-action-column { white-space: nowrap; }
 .footer { color: #9aa59f; font-size: 10px; padding: 17px 2px 0; }
 .footer span { margin: 0 5px; }
 
@@ -385,6 +386,7 @@ input::placeholder, textarea::placeholder { color: #a2ada7; }
   body.print-inventory [data-page="inventory-list"] .panel { border: 0; box-shadow: none; padding: 0; }
   body.print-inventory #inventory-export-actions { display: none !important; }
   body.print-inventory .asset-group-meta { display: none; }
+  body.print-inventory .inventory-action-column { display: none !important; }
   body.print-inventory .table-wrap { overflow: visible; }
   body.print-inventory table { font-size: 6pt; min-width: 0; table-layout: fixed; width: 100%; }
   body.print-inventory colgroup col:nth-child(1) { width: 20%; }

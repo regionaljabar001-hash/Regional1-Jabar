@@ -193,10 +193,12 @@ test("each menu item is a navigable link", async () => {
   assert.match(inventoryPage, /id="inventory-branch"/);
   assert.match(inventoryPage, /id="inventory-export-pdf"/);
   assert.match(inventoryPage, /id="inventory-export-xlsx"/);
-  assert.match(inventoryPage, /<colgroup>(?:<col>){10}<\/colgroup>/);
+  assert.match(inventoryPage, /<colgroup>(?:<col>){10}<col class="inventory-action-column"><\/colgroup>/);
+  assert.match(inventoryPage, /<th class="inventory-action-column">Aksi<\/th>/);
   assert.doesNotMatch(inventoryPage, /<th>Cabang<\/th>/);
   assert.match(inventoryPage, /id="asset-table"/);
   assert.match(inventoryPage, /id="inventory-totals"/);
+  assert.match(html, /id="asset-edit-form"/);
   for (const condition of ["Baik", "Rusak ringan", "Rusak berat", "Lainnya"]) {
     assert.ok(inventoryPage.includes(`<th>${condition}</th>`));
   }

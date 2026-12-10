@@ -270,7 +270,7 @@ function renderInventory() {
     : "Belum ada data aset. Tambahkan aset melalui menu Inventaris Aset.";
   $("#asset-table").innerHTML = assets.length
     ? renderAssetRows(assets)
-    : `<tr><td class="empty-cell" colspan="10">${emptyMessage}</td></tr>`;
+    : `<tr><td class="empty-cell" colspan="11">${emptyMessage}</td></tr>`;
 
   const totals = assets.reduce((result, asset) => {
     const condition = inventoryConditions.includes(asset.condition) ? asset.condition : "Lainnya";
@@ -289,12 +289,12 @@ function renderInventory() {
     <th scope="row" colspan="5">TOTAL · ${numberFormat.format(assets.length)} jenis barang</th>
     <td>${units(totals.initial)}</td><td>${units(totals.unauctioned)}</td>
     <td>${units(totals.auctionUnsold)}</td><td>${units(totals.sold)}</td>
-    <td>${units(totals.available)}</td>
+    <td>${units(totals.available)}</td><td class="inventory-action-column"></td>
   </tr>
   <tr class="inventory-condition-row">
     <th scope="row" colspan="1">TOTAL KONDISI TERSEDIA</th>
     ${inventoryConditions.map((condition) => `<td class="inventory-condition-total">${units(totals.conditions[condition])}</td>`).join("")}
-    <td colspan="5"></td>
+    <td colspan="6"></td>
   </tr>`;
 }
 
@@ -336,7 +336,7 @@ function renderAssetRows(assets) {
   }
 
   return [...groups.entries()].map(([branchName, branchAssets]) => {
-    const heading = `<tr class="asset-group-row"><td colspan="10"><div class="asset-group-content">
+    const heading = `<tr class="asset-group-row"><td colspan="11"><div class="asset-group-content">
       <span class="asset-group-heading">${escapeHtml(branchName)}</span>
     </div></td></tr>`;
     const rows = branchAssets.map((asset) => `
@@ -346,6 +346,7 @@ function renderAssetRows(assets) {
         <td>${units(asset.quantity_initial)}</td><td>${units(asset.unauctioned_units)}</td>
         <td>${units(asset.auction_unsold_units)}</td><td>${units(asset.sold_units)}</td>
         <td><span class="pill">${units(asset.available_units)}</span></td>
+        <td class="inventory-action-column"><button class="table-action" type="button" data-edit-asset="${escapeHtml(asset.id)}" aria-label="Edit ${escapeHtml(asset.name)}">Edit</button></td>
       </tr>`).join("");
     const totals = branchAssets.reduce((result, asset) => {
       const condition = inventoryConditions.includes(asset.condition) ? asset.condition : "Lainnya";
@@ -369,10 +370,28 @@ function renderAssetRows(assets) {
       ${inventoryConditions.map((condition) => `<td>${units(totals.conditions[condition])}</td>`).join("")}
       <td>${units(totals.initial)}</td><td>${units(totals.unauctioned)}</td>
       <td>${units(totals.auctionUnsold)}</td><td>${units(totals.sold)}</td>
-      <td>${units(totals.available)}</td>
+      <td>${units(totals.available)}</td><td class="inventory-action-column"></td>
     </tr>`;
     return heading + rows + subtotal;
   }).join("");
+}
+
+function openAssetEdit(id) {
+  const asset = state.assets.find((item) => String(item.id) === String(id));
+  if (!asset) return;
+  const form = $("#asset-edit-form");
+  form.elements.id.value = asset.id;
+  form.elements.branchId.value = asset.branch_id;
+  form.elements.code.value = asset.code;
+  form.elements.name.value = asset.name;
+  form.elements.category.value = asset.category;
+  form.elements.photoUrl.value = asset.photo_url || "";
+  form.elements.quantityInitial.value = asset.quantity_initial;
+  form.elements.assetValuePerUnit.value = asset.asset_value_per_unit;
+  form.elements.condition.value = asset.condition;
+  form.elements.notes.value = asset.notes || "";
+  setMessage($("#asset-edit-message"), "");
+  $("#asset-edit-dialog").showModal();
 }
 
 async function loadAuctionForm() {
@@ -565,6 +584,11 @@ function viewFromHash() {
 window.addEventListener("popstate", () => showView(viewFromHash()));
 
 document.addEventListener("click", (event) => {
+  const assetEdit = event.target.closest("[data-edit-asset]");
+  if (assetEdit) {
+    openAssetEdit(assetEdit.dataset.editAsset);
+    return;
+  }
   const auctionEdit = event.target.closest("[data-edit-auction]");
   if (auctionEdit) {
     openAuctionEdit(auctionEdit.dataset.editAuction);
@@ -651,6 +675,27 @@ $("#asset-bulk-form").addEventListener("submit", async (event) => {
     form.reset();
   } catch (error) {
     setMessage(message, error.message);
+  } finally {
+    submitButton.disabled = false;
+  }
+});
+
+$("#asset-edit-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const body = Object.fromEntries(new FormData(form).entries());
+  const id = body.id;
+  delete body.id;
+  const submitButton = form.querySelector('[type="submit"]');
+  setMessage($("#asset-edit-message"), "");
+  submitButton.disabled = true;
+  try {
+    await api(`/api/assets/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify(body) });
+    $("#asset-edit-dialog").close();
+    showToast("Data aset berhasil diperbarui.");
+    await loadAssets();
+  } catch (error) {
+    setMessage($("#asset-edit-message"), error.message);
   } finally {
     submitButton.disabled = false;
   }

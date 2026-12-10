@@ -137,7 +137,7 @@
               </div>
             </div>
           </div>
-          <div class="table-wrap"><table><colgroup><col><col><col><col><col><col><col><col><col><col></colgroup><thead><tr><th>Barang</th><th>Baik</th><th>Rusak ringan</th><th>Rusak berat</th><th>Lainnya</th><th>Aset awal</th><th>Belum dilelang</th><th>Lelang belum terjual</th><th>Terjual</th><th>Tersedia</th></tr></thead><tbody id="asset-table"></tbody><tfoot id="inventory-totals"></tfoot></table></div>
+          <div class="table-wrap"><table><colgroup><col><col><col><col><col><col><col><col><col><col><col class="inventory-action-column"></colgroup><thead><tr><th>Barang</th><th>Baik</th><th>Rusak ringan</th><th>Rusak berat</th><th>Lainnya</th><th>Aset awal</th><th>Belum dilelang</th><th>Lelang belum terjual</th><th>Terjual</th><th>Tersedia</th><th class="inventory-action-column">Aksi</th></tr></thead><tbody id="asset-table"></tbody><tfoot id="inventory-totals"></tfoot></table></div>
         </div>
       </section>
 
@@ -195,6 +195,23 @@
           <div class="table-wrap"><table><thead><tr><th>Cabang</th><th>Aset awal</th><th>Masuk lelang</th><th>Terjual</th><th>Sisa seluruh aset</th><th>Nilai aset</th><th>Nilai daftar lelang</th></tr></thead><tbody id="report-table"></tbody></table></div>
         </div>
       </section>
+
+      <dialog id="asset-edit-dialog" class="edit-dialog">
+        <form id="asset-edit-form" class="form-grid">
+          <input name="id" type="hidden">
+          <input name="photoUrl" type="hidden">
+          <div class="span-2"><h2>Edit aset</h2><p class="muted">Perbarui data aset. Foto yang sudah tersimpan tetap dipertahankan.</p></div>
+          <label>Cabang<select name="branchId" class="branch-select" required></select></label>
+          <label>Kode barang<input name="code" maxlength="80" required></label>
+          <label class="span-2">Nama barang<input name="name" maxlength="160" required></label>
+          <label>Kategori<select name="category" required><option value="">Pilih kategori</option><option>Inventaris Kantor</option><option>Perlengkapan Tidur</option><option>Elektronik</option><option>Furniture</option><option>Keamanan</option><option>Peralatan Dapur</option></select></label>
+          <label>Qty awal<input name="quantityInitial" type="number" min="1" step="1" required></label>
+          <label>Nilai aset per unit (Rp)<input name="assetValuePerUnit" type="number" min="0" step="0.01" required></label>
+          <label>Kondisi<select name="condition" required><option value="">Pilih kondisi</option><option>Baik</option><option>Rusak ringan</option><option>Rusak berat</option><option>Lainnya</option></select></label>
+          <label class="span-2">Keterangan<textarea name="notes" rows="3"></textarea></label>
+          <div class="span-2 form-footer"><p class="form-message" id="asset-edit-message" aria-live="polite"></p><div><button class="button button-outline" type="button" data-close-dialog="asset-edit-dialog">Batal</button><button class="button button-primary" type="submit">Simpan perubahan</button></div></div>
+        </form>
+      </dialog>
 
       <dialog id="auction-edit-dialog" class="edit-dialog">
         <form id="auction-edit-form" class="form-grid">
