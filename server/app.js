@@ -796,7 +796,8 @@ function createApp({
     region: "Regional 1 Jawa Barat",
     slug: "regional-1",
     signatories: [
-      { name: "Tri Setya Y", role: "Sales Supervisor" },
+      { name: "Tri Setya Y", role: "Supervisor Admin" },
+      { name: "M Zundi", role: "Audit Regional" },
       { name: "Risdianto", role: "Manager Ops" },
       { name: "Andi Oktora", role: "Regional Manager" }
     ]

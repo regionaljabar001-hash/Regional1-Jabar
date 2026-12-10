@@ -882,7 +882,8 @@ function createApp({
     region: "Regional 2",
     slug: "regional-2",
     signatories: [
-      { name: "Irwan", role: "Sales Supervisor" },
+      { name: "Irwan", role: "Supervisor Admin" },
+      { name: "Asep Juhara", role: "Audit Regional" },
       { name: "II Yulianto", role: "Manager Ops" },
       { name: "Andi Oktora", role: "Regional Manager" }
     ]

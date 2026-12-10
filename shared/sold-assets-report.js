@@ -274,12 +274,13 @@ async function createSoldAssetsWord(report, metadata, JSZipImplementation) {
   tableRows.push(["", "TOTAL", "", formatRupiah(report.totals.total_value)]);
   const widths = [850, 5800, 2500, 4050];
   const signatures = metadata.signatories.map((person) =>
-    `<w:tc><w:tcPr><w:tcW w:w="4100" w:type="dxa"/></w:tcPr>
+    `<w:tc><w:tcPr><w:tcW w:w="3825" w:type="dxa"/></w:tcPr>
       <w:p><w:pPr><w:spacing w:after="1200"/></w:pPr><w:r><w:t></w:t></w:r></w:p>
       ${wordParagraph(person.name, { align: "center", bold: true, size: 22 })}
       ${wordParagraph(person.role, { align: "center", size: 18 })}
     </w:tc>`
   ).join("");
+  const signatureGrid = metadata.signatories.map(() => '<w:gridCol w:w="3825"/>').join("");
   const logo = await fs.readFile(LOGO_PATH);
   const documentXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture">
@@ -294,7 +295,7 @@ async function createSoldAssetsWord(report, metadata, JSZipImplementation) {
     ${wordTable(tableRows, widths, { header: true, total: true })}
     <w:p><w:pPr><w:spacing w:before="600"/></w:pPr><w:r><w:t></w:t></w:r></w:p>
     <w:tbl><w:tblPr><w:tblW w:w="0" w:type="auto"/></w:tblPr>
-      <w:tblGrid><w:gridCol w:w="5100"/><w:gridCol w:w="5100"/><w:gridCol w:w="5100"/></w:tblGrid>
+      <w:tblGrid>${signatureGrid}</w:tblGrid>
       <w:tr>${signatures}</w:tr>
     </w:tbl>
     <w:sectPr><w:pgSz w:w="16840" w:h="11906" w:orient="landscape"/><w:pgMar w:top="720" w:right="720" w:bottom="720" w:left="720" w:header="360" w:footer="360" w:gutter="0"/></w:sectPr>
@@ -367,7 +368,7 @@ async function createSoldAssetsPdf(report, metadata, PDFDocumentImplementation) 
       return top + height;
     };
     const drawSignatures = (top) => {
-      const columnWidth = tableWidth / 3;
+      const columnWidth = tableWidth / metadata.signatories.length;
       metadata.signatories.forEach((person, index) => {
         const center = left + columnWidth * index + columnWidth / 2;
         document.moveTo(center - 75, top + 58).lineTo(center + 75, top + 58).stroke("#71807a");

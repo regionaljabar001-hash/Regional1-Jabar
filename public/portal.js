@@ -134,17 +134,22 @@ function renderReport(report) {
         <td class="report-currency">${currencyFormat.format(Number(row.sold_value || 0))}</td>
       </tr>`).join("")
     : '<tr><td class="report-empty" colspan="4">Data transaksi belum tersedia untuk filter yang dipilih.</td></tr>';
-  document.querySelector("#report-signatures").innerHTML = (selectedRegion === "regional1"
+  const signatures = (selectedRegion === "regional1"
     ? [
-      ["Tri Setya Y", "Sales Supervisor"],
+      ["Tri Setya Y", "Supervisor Admin"],
+      ["M Zundi", "Audit Regional"],
       ["Risdianto", "Manager Ops"],
       ["Andi Oktora", "Regional Manager"]
     ]
     : [
-      ["Irwan", "Sales Supervisor"],
+      ["Irwan", "Supervisor Admin"],
+      ["Asep Juhara", "Audit Regional"],
       ["II Yulianto", "Manager Ops"],
       ["Andi Oktora", "Regional Manager"]
-    ]).map(([name, role]) => `
+    ]);
+  const signatureContainer = document.querySelector("#report-signatures");
+  signatureContainer.style.gridTemplateColumns = `repeat(${signatures.length}, minmax(0, 1fr))`;
+  signatureContainer.innerHTML = signatures.map(([name, role]) => `
       <div class="report-signature">
         <span class="signature-space" aria-hidden="true"></span>
         <strong>${escapeHtml(name)}</strong>
