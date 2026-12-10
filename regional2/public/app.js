@@ -288,7 +288,7 @@ function renderInventory() {
   $("#inventory-totals").innerHTML = `<tr class="inventory-total-row">
     <th scope="row" colspan="5">TOTAL · ${numberFormat.format(assets.length)} jenis barang</th>
     <td>${units(totals.initial)}</td><td>${units(totals.unauctioned)}</td>
-    <td>${units(totals.auctionUnsold)}</td><td>${units(totals.sold)}</td>
+    <td class="inventory-unsold-column">${units(totals.auctionUnsold)}</td><td>${units(totals.sold)}</td>
     <td>${units(totals.available)}</td><td class="inventory-action-column"></td>
   </tr>
   <tr class="inventory-condition-row">
@@ -344,7 +344,7 @@ function renderAssetRows(assets) {
         <td><span class="table-primary">${escapeHtml(asset.name)}</span><span class="table-secondary">${escapeHtml(asset.code)} · ${escapeHtml(asset.category)}</span></td>
         ${inventoryConditions.map((condition) => `<td class="inventory-condition-qty">${numberFormat.format(condition === (inventoryConditions.includes(asset.condition) ? asset.condition : "Lainnya") ? Number(asset.available_units) : 0)}</td>`).join("")}
         <td>${units(asset.quantity_initial)}</td><td>${units(asset.unauctioned_units)}</td>
-        <td>${units(asset.auction_unsold_units)}</td><td>${units(asset.sold_units)}</td>
+        <td class="inventory-unsold-column">${units(asset.auction_unsold_units)}</td><td>${units(asset.sold_units)}</td>
         <td><span class="pill">${units(asset.available_units)}</span></td>
         <td class="inventory-action-column"><button class="table-action" type="button" data-edit-asset="${escapeHtml(asset.id)}" aria-label="Edit ${escapeHtml(asset.name)}">Edit</button></td>
       </tr>`).join("");
@@ -369,7 +369,7 @@ function renderAssetRows(assets) {
       <th scope="row" colspan="1">Subtotal · ${escapeHtml(branchName)} · ${numberFormat.format(branchAssets.length)} jenis</th>
       ${inventoryConditions.map((condition) => `<td>${units(totals.conditions[condition])}</td>`).join("")}
       <td>${units(totals.initial)}</td><td>${units(totals.unauctioned)}</td>
-      <td>${units(totals.auctionUnsold)}</td><td>${units(totals.sold)}</td>
+      <td class="inventory-unsold-column">${units(totals.auctionUnsold)}</td><td>${units(totals.sold)}</td>
       <td>${units(totals.available)}</td><td class="inventory-action-column"></td>
     </tr>`;
     return heading + rows + subtotal;

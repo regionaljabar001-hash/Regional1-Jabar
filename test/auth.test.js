@@ -260,10 +260,11 @@ test("Regional 01 remains available through its dashboard route", async () => {
   assert.match(inventoryPage, /id="inventory-branch"/);
   assert.match(inventoryPage, /id="inventory-export-pdf"/);
   assert.match(inventoryPage, /id="inventory-export-xlsx"/);
-  assert.match(inventoryPage, /<colgroup>(?:<col>){10}<\/colgroup>/);
+  assert.match(inventoryPage, /<colgroup>(?:<col>){7}<col class="inventory-unsold-column"><col><col><\/colgroup>/);
   assert.doesNotMatch(inventoryPage, /<th>Cabang<\/th>/);
   assert.match(inventoryPage, /id="asset-table"/);
   assert.match(inventoryPage, /id="inventory-totals"/);
+  assert.match(inventoryPage, /<th class="inventory-unsold-column">Lelang belum terjual<\/th>/);
   for (const condition of ["Baik", "Rusak ringan", "Rusak berat", "Lainnya"]) {
     assert.ok(inventoryPage.includes(`<th>${condition}</th>`));
   }

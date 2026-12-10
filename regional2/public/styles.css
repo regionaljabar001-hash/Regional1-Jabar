@@ -387,18 +387,18 @@ input::placeholder, textarea::placeholder { color: #a2ada7; }
   body.print-inventory #inventory-export-actions { display: none !important; }
   body.print-inventory .asset-group-meta { display: none; }
   body.print-inventory .inventory-action-column { display: none !important; }
+  body.print-inventory .inventory-unsold-column { display: none !important; }
   body.print-inventory .table-wrap { overflow: visible; }
   body.print-inventory table { font-size: 6pt; min-width: 0; table-layout: fixed; width: 100%; }
-  body.print-inventory colgroup col:nth-child(1) { width: 20%; }
-  body.print-inventory colgroup col:nth-child(2) { width: 7%; }
-  body.print-inventory colgroup col:nth-child(3) { width: 9%; }
-  body.print-inventory colgroup col:nth-child(4) { width: 8%; }
-  body.print-inventory colgroup col:nth-child(5) { width: 7%; }
-  body.print-inventory colgroup col:nth-child(6) { width: 9%; }
-  body.print-inventory colgroup col:nth-child(7) { width: 9%; }
-  body.print-inventory colgroup col:nth-child(8) { width: 12%; }
-  body.print-inventory colgroup col:nth-child(9) { width: 8%; }
-  body.print-inventory colgroup col:nth-child(10) { width: 11%; }
+  body.print-inventory colgroup col:nth-child(1) { width: 23%; }
+  body.print-inventory colgroup col:nth-child(2) { width: 8%; }
+  body.print-inventory colgroup col:nth-child(3) { width: 10%; }
+  body.print-inventory colgroup col:nth-child(4) { width: 9%; }
+  body.print-inventory colgroup col:nth-child(5) { width: 8%; }
+  body.print-inventory colgroup col:nth-child(6) { width: 10%; }
+  body.print-inventory colgroup col:nth-child(7) { width: 10%; }
+  body.print-inventory colgroup col:nth-child(9) { width: 9%; }
+  body.print-inventory colgroup col:nth-child(10) { width: 13%; }
   body.print-inventory th,
   body.print-inventory td { font-size: 6pt; padding: 3px 2px; vertical-align: middle; white-space: normal; overflow-wrap: anywhere; }
   body.print-inventory thead th:nth-child(n+2),

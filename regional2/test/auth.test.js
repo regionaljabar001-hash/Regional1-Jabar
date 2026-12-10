@@ -193,8 +193,9 @@ test("each menu item is a navigable link", async () => {
   assert.match(inventoryPage, /id="inventory-branch"/);
   assert.match(inventoryPage, /id="inventory-export-pdf"/);
   assert.match(inventoryPage, /id="inventory-export-xlsx"/);
-  assert.match(inventoryPage, /<colgroup>(?:<col>){10}<col class="inventory-action-column"><\/colgroup>/);
+  assert.match(inventoryPage, /<colgroup>(?:<col>){7}<col class="inventory-unsold-column"><col><col><col class="inventory-action-column"><\/colgroup>/);
   assert.match(inventoryPage, /<th class="inventory-action-column">Aksi<\/th>/);
+  assert.match(inventoryPage, /<th class="inventory-unsold-column">Lelang belum terjual<\/th>/);
   assert.doesNotMatch(inventoryPage, /<th>Cabang<\/th>/);
   assert.match(inventoryPage, /id="asset-table"/);
   assert.match(inventoryPage, /id="inventory-totals"/);
