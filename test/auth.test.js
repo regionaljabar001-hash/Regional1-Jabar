@@ -11,6 +11,7 @@ const uploadDir = fs.mkdtempSync(path.join(os.tmpdir(), "regional1-photo-test-")
 let insertedAssetValues;
 let insertedAssetSql;
 let reportQueryValues;
+let reportQuerySql;
 const reportRows = [{
   branch_name: "Kantor Cabang Bekasi",
   sold_date: "2026-06-01",
@@ -26,6 +27,7 @@ const pool = {
   async query(sql, values) {
     if (sql.includes("WITH filtered_sales AS")) {
       reportQueryValues = values;
+      reportQuerySql = sql;
       return {
         rows: [
           ...reportRows.map((row) => ({ ...row, row_type: "detail" })),
@@ -164,6 +166,8 @@ test("sold-asset reports require the Regional 1 session and only query the Regio
   );
   assert.equal(response.status, 200);
   assert.deepEqual(reportQueryValues, ["2026-01-01", "2026-12-31", 1]);
+  assert.match(reportQuerySql, /ae\.total_price \* s\.quantity_sold \/ ae\.quantity_listed/);
+  assert.match(reportQuerySql, /SUM\(sold_value\)/);
   const data = await response.json();
   assert.equal(data.region, "Regional 1 Jawa Barat");
   assert.equal(data.branchLabel, "Kantor Cabang Bekasi");

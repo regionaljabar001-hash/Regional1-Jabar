@@ -37,7 +37,9 @@ async function getSoldAssetsReport(pool, { fromDate, toDate, branchId }) {
   const values = [fromDate, toDate, branchId];
   const { rows } = await pool.query(`
     WITH filtered_sales AS (
-      SELECT s.id, s.sale_date, s.total_price, s.updated_at, b.id AS branch_id, b.name AS branch_name
+      SELECT s.id, s.sale_date,
+             ae.total_price * s.quantity_sold / ae.quantity_listed AS sold_value,
+             s.updated_at, b.id AS branch_id, b.name AS branch_name
       FROM sales s
       JOIN auction_entries ae ON ae.id = s.auction_entry_id
       JOIN assets a ON a.id = ae.asset_id
@@ -48,14 +50,14 @@ async function getSoldAssetsReport(pool, { fromDate, toDate, branchId }) {
     )
     SELECT 'detail'::text AS row_type, branch_name, sale_date::text AS sold_date,
            COUNT(id)::int AS transaction_count,
-           COALESCE(SUM(total_price), 0)::text AS sold_value,
+           COALESCE(SUM(sold_value), 0)::text AS sold_value,
            NULL::text AS total_value, NULL::timestamptz AS last_updated_at
     FROM filtered_sales
     GROUP BY branch_id, branch_name, sale_date
     UNION ALL
     SELECT 'total'::text AS row_type, NULL::text AS branch_name, NULL::text AS sold_date,
            COUNT(id)::int AS transaction_count, NULL::text AS sold_value,
-           COALESCE(SUM(total_price), 0)::text AS total_value, MAX(updated_at) AS last_updated_at
+           COALESCE(SUM(sold_value), 0)::text AS total_value, MAX(updated_at) AS last_updated_at
     FROM filtered_sales
     ORDER BY row_type, sold_date DESC, branch_name
   `, values);
@@ -91,7 +93,7 @@ async function createSoldAssetsExcel(report, metadata, JSZipImplementation) {
     { values: [`Jumlah transaksi aset terjual: ${report.totals.transaction_count}`] },
     { values: [`Data diperbarui: ${formatTimestamp(report.totals.last_updated_at)}`] },
     { values: [] },
-    { values: ["No.", "Cabang", "Tanggal Terjual", "Value Terjual (Rp)"], style: 2 }
+    { values: ["No.", "Cabang", "Tanggal Terjual", "Nilai Lelang Terjual (Rp)"], style: 2 }
   ];
   report.rows.forEach((row, index) => {
     rows.push({
@@ -264,7 +266,7 @@ function wordTable(rows, widths, { header = false, total = false } = {}) {
 }
 
 async function createSoldAssetsWord(report, metadata, JSZipImplementation) {
-  const tableRows = [["No.", "Cabang", "Tanggal Terjual", "Value Terjual (Rp)"]];
+  const tableRows = [["No.", "Cabang", "Tanggal Terjual", "Nilai Lelang Terjual (Rp)"]];
   report.rows.forEach((row, index) => tableRows.push([
     String(index + 1),
     row.branch_name,
@@ -341,7 +343,7 @@ async function createSoldAssetsPdf(report, metadata, PDFDocumentImplementation) 
     const drawTableHeader = (top) => {
       const height = 25;
       document.rect(left, top, tableWidth, height).fillAndStroke("#176b50", "#176b50");
-      const labels = ["No.", "Cabang", "Tanggal Terjual", "Value Terjual (Rp)"];
+      const labels = ["No.", "Cabang", "Tanggal Terjual", "Nilai Lelang Terjual (Rp)"];
       let x = left;
       document.fillColor("#ffffff").font("Helvetica-Bold").fontSize(9);
       labels.forEach((label, index) => {
