@@ -2,6 +2,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 
 const LOGO_PATH = path.join(__dirname, "cms-maju-logo.jpg");
+const F4_LANDSCAPE = [330 * 72 / 25.4, 210 * 72 / 25.4];
 
 function escapeXml(value) {
   return String(value ?? "").replace(/[&<>"']/g, (character) => ({
@@ -142,7 +143,7 @@ async function createSoldAssetsExcel(report, metadata, JSZipImplementation) {
   <sheetData>${xmlRows}</sheetData>
   <mergeCells count="${merges.length}">${merges.map((merge) => `<mergeCell ref="${merge}"/>`).join("")}</mergeCells>
   <pageMargins left="0.3" right="0.3" top="0.5" bottom="0.5" header="0.2" footer="0.2"/>
-  <pageSetup orientation="landscape" paperSize="9" fitToWidth="1" fitToHeight="0"/>
+  <pageSetup orientation="landscape" paperSize="14" fitToWidth="1" fitToHeight="0"/>
   <drawing r:id="rId1"/>
 </worksheet>`;
   const zip = new JSZipImplementation();
@@ -315,7 +316,7 @@ async function createSoldAssetsWord(report, metadata, JSZipImplementation) {
       <w:tblGrid>${signatureGrid}</w:tblGrid>
       <w:tr>${signatures}</w:tr>
     </w:tbl>
-    <w:sectPr><w:pgSz w:w="16840" w:h="11906" w:orient="landscape"/><w:pgMar w:top="720" w:right="720" w:bottom="720" w:left="720" w:header="360" w:footer="360" w:gutter="0"/></w:sectPr>
+    <w:sectPr><w:pgSz w:w="18709" w:h="11906" w:orient="landscape"/><w:pgMar w:top="720" w:right="720" w:bottom="720" w:left="720" w:header="360" w:footer="360" w:gutter="0"/></w:sectPr>
   </w:body>
 </w:document>`;
   const zip = new JSZipImplementation();
@@ -341,7 +342,7 @@ async function createSoldAssetsWord(report, metadata, JSZipImplementation) {
 
 async function createSoldAssetsPdf(report, metadata, PDFDocumentImplementation) {
   return new Promise((resolve, reject) => {
-    const document = new PDFDocumentImplementation({ size: "A4", layout: "landscape", margin: 36 });
+    const document = new PDFDocumentImplementation({ size: [...F4_LANDSCAPE], margin: 36 });
     const chunks = [];
     document.on("data", (chunk) => chunks.push(chunk));
     document.on("end", () => resolve(Buffer.concat(chunks)));
@@ -406,7 +407,7 @@ async function createSoldAssetsPdf(report, metadata, PDFDocumentImplementation) 
     if (report.rows.length) {
       report.rows.forEach((row, index) => {
         if (y + 24 > pageHeight - 130) {
-          document.addPage({ size: "A4", layout: "landscape", margin: 36 });
+          document.addPage({ size: [...F4_LANDSCAPE], margin: 36 });
           y = drawTableHeader(45);
         }
         y = drawRow([
@@ -422,7 +423,7 @@ async function createSoldAssetsPdf(report, metadata, PDFDocumentImplementation) 
       y = drawRow(["", "Data transaksi belum tersedia", "", "", "", ""], y);
     }
     if (y + 135 > pageHeight - 36) {
-      document.addPage({ size: "A4", layout: "landscape", margin: 36 });
+      document.addPage({ size: [...F4_LANDSCAPE], margin: 36 });
       y = 45;
     }
     y = drawRow(["", "TOTAL", "", "", report.totals.total_quantity, formatRupiah(report.totals.total_value)], y, true);

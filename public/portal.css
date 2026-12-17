@@ -363,7 +363,7 @@ h1 span { color: #176b50; }
   .regional-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
-@page { size: A4 landscape; margin: 12mm; }
+@page { size: 330mm 210mm; margin: 12mm; }
 
 @media print {
   body { background: #fff; color: #111; min-height: 0; }

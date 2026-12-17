@@ -215,11 +215,15 @@ test("sold-asset reports export valid PDF, Excel, and Word documents", async () 
   const portal = await fetch(origin);
   const portalHtml = await portal.text();
   assert.ok(portalHtml.indexOf("Tanggal Terjual</th>") < portalHtml.indexOf("Nama Produk</th>"));
+  const portalCss = await fetch(`${origin}/portal.css`).then((response) => response.text());
+  assert.match(portalCss, /@page\s*\{\s*size:\s*330mm 210mm;/);
 
   const pdf = await fetch(`${origin}/api/reports/sold-assets.pdf`, { headers: { Cookie: cookie } });
   assert.equal(pdf.status, 200);
   assert.match(pdf.headers.get("content-type"), /application\/pdf/);
-  assert.match(Buffer.from(await pdf.arrayBuffer()).toString("ascii", 0, 4), /%PDF/);
+  const pdfDocument = Buffer.from(await pdf.arrayBuffer());
+  assert.match(pdfDocument.toString("ascii", 0, 4), /%PDF/);
+  assert.match(pdfDocument.toString("ascii"), /\/MediaBox\s+\[0\s+0\s+935\.\d+\s+595\.\d+\]/);
 
   const excel = await fetch(`${origin}/api/reports/sold-assets.xlsx`, { headers: { Cookie: cookie } });
   assert.equal(excel.status, 200);
@@ -231,6 +235,7 @@ test("sold-asset reports export valid PDF, Excel, and Word documents", async () 
   assert.match(excelSheet, /A1:F/);
   assert.match(excelSheet, /<v>6<\/v>/);
   assert.ok(excelSheet.indexOf("Tanggal Terjual") < excelSheet.indexOf("Nama Produk"));
+  assert.match(excelSheet, /<pageSetup orientation="landscape" paperSize="14"/);
   assert.match(excelSheet, /Lemari Pakaian/);
   assert.ok(excelZip.file("xl/media/cms-maju-logo.jpg"));
   assert.ok(excelZip.file("xl/drawings/drawing1.xml"));
@@ -243,6 +248,7 @@ test("sold-asset reports export valid PDF, Excel, and Word documents", async () 
   assert.match(wordDocument, /Nama Produk/);
   assert.match(wordDocument, /QTY Terjual/);
   assert.ok(wordDocument.indexOf("Tanggal Terjual") < wordDocument.indexOf("Nama Produk"));
+  assert.match(wordDocument, /w:pgSz w:w="18709" w:h="11906" w:orient="landscape"/);
   assert.match(wordDocument, /Lemari Pakaian/);
   assert.match(wordDocument, /r:embed="rId1"/);
   assert.ok(wordZip.file("word/media/cms-maju-logo.jpg"));
