@@ -212,6 +212,10 @@ test("sold-asset reports export valid PDF, Excel, and Word documents", async () 
   });
   const cookie = login.headers.get("set-cookie").split(";")[0];
 
+  const portal = await fetch(origin);
+  const portalHtml = await portal.text();
+  assert.ok(portalHtml.indexOf("Tanggal Terjual</th>") < portalHtml.indexOf("Nama Produk</th>"));
+
   const pdf = await fetch(`${origin}/api/reports/sold-assets.pdf`, { headers: { Cookie: cookie } });
   assert.equal(pdf.status, 200);
   assert.match(pdf.headers.get("content-type"), /application\/pdf/);
@@ -226,6 +230,7 @@ test("sold-asset reports export valid PDF, Excel, and Word documents", async () 
   assert.match(excelSheet, /QTY Terjual/);
   assert.match(excelSheet, /A1:F/);
   assert.match(excelSheet, /<v>6<\/v>/);
+  assert.ok(excelSheet.indexOf("Tanggal Terjual") < excelSheet.indexOf("Nama Produk"));
   assert.match(excelSheet, /Lemari Pakaian/);
   assert.ok(excelZip.file("xl/media/cms-maju-logo.jpg"));
   assert.ok(excelZip.file("xl/drawings/drawing1.xml"));
@@ -237,6 +242,7 @@ test("sold-asset reports export valid PDF, Excel, and Word documents", async () 
   assert.match(wordDocument, /FORM LAPORAN ASET CABANG TERJUAL/);
   assert.match(wordDocument, /Nama Produk/);
   assert.match(wordDocument, /QTY Terjual/);
+  assert.ok(wordDocument.indexOf("Tanggal Terjual") < wordDocument.indexOf("Nama Produk"));
   assert.match(wordDocument, /Lemari Pakaian/);
   assert.match(wordDocument, /r:embed="rId1"/);
   assert.ok(wordZip.file("word/media/cms-maju-logo.jpg"));

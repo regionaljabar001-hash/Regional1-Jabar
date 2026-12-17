@@ -132,8 +132,8 @@ function renderReport(report) {
       <tr>
         <td>${numberFormat.format(index + 1)}</td>
         <td>${escapeHtml(row.branch_name)}</td>
-        <td>${escapeHtml(row.asset_name)}</td>
         <td>${escapeHtml(formatDate(row.sold_date))}</td>
+        <td>${escapeHtml(row.asset_name)}</td>
         <td class="report-quantity">${numberFormat.format(Number(row.quantity_sold || 0))}</td>
         <td class="report-currency">${currencyFormat.format(Number(row.sold_value || 0))}</td>
       </tr>`).join("")

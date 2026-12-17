@@ -99,15 +99,15 @@ async function createSoldAssetsExcel(report, metadata, JSZipImplementation) {
     { values: [`Jumlah transaksi aset terjual: ${report.totals.transaction_count}`] },
     { values: [`Data diperbarui: ${formatTimestamp(report.totals.last_updated_at)}`] },
     { values: [] },
-    { values: ["No.", "Cabang", "Nama Produk", "Tanggal Terjual", "QTY Terjual", "Nilai Lelang Terjual (Rp)"], style: 2 }
+    { values: ["No.", "Cabang", "Tanggal Terjual", "Nama Produk", "QTY Terjual", "Nilai Lelang Terjual (Rp)"], style: 2 }
   ];
   report.rows.forEach((row, index) => {
     rows.push({
       values: [
         index + 1,
         row.branch_name,
-        row.asset_name,
         formatDate(row.sold_date),
+        row.asset_name,
         Number(row.quantity_sold),
         Number(row.sold_value)
       ]
@@ -138,7 +138,7 @@ async function createSoldAssetsExcel(report, metadata, JSZipImplementation) {
   <dimension ref="A1:F${rows.length}"/>
   <sheetViews><sheetView workbookViewId="0"/></sheetViews>
   <sheetFormatPr defaultRowHeight="20"/>
-  <cols><col min="1" max="1" width="8" customWidth="1"/><col min="2" max="2" width="38" customWidth="1"/><col min="3" max="3" width="28" customWidth="1"/><col min="4" max="4" width="22" customWidth="1"/><col min="5" max="5" width="14" customWidth="1"/><col min="6" max="6" width="25" customWidth="1"/></cols>
+  <cols><col min="1" max="1" width="8" customWidth="1"/><col min="2" max="2" width="38" customWidth="1"/><col min="3" max="3" width="22" customWidth="1"/><col min="4" max="4" width="28" customWidth="1"/><col min="5" max="5" width="14" customWidth="1"/><col min="6" max="6" width="25" customWidth="1"/></cols>
   <sheetData>${xmlRows}</sheetData>
   <mergeCells count="${merges.length}">${merges.map((merge) => `<mergeCell ref="${merge}"/>`).join("")}</mergeCells>
   <pageMargins left="0.3" right="0.3" top="0.5" bottom="0.5" header="0.2" footer="0.2"/>
@@ -279,17 +279,17 @@ function wordTable(rows, widths, { header = false, total = false } = {}) {
 }
 
 async function createSoldAssetsWord(report, metadata, JSZipImplementation) {
-  const tableRows = [["No.", "Cabang", "Nama Produk", "Tanggal Terjual", "QTY Terjual", "Nilai Lelang Terjual (Rp)"]];
+  const tableRows = [["No.", "Cabang", "Tanggal Terjual", "Nama Produk", "QTY Terjual", "Nilai Lelang Terjual (Rp)"]];
   report.rows.forEach((row, index) => tableRows.push([
     String(index + 1),
     row.branch_name,
-    row.asset_name,
     formatDate(row.sold_date),
+    row.asset_name,
     String(row.quantity_sold),
     formatRupiah(row.sold_value)
   ]));
   tableRows.push(["", "TOTAL", "", "", String(report.totals.total_quantity), formatRupiah(report.totals.total_value)]);
-  const widths = [650, 3300, 3200, 2100, 1300, 3200];
+  const widths = [650, 3300, 2100, 3200, 1300, 3200];
   const signatures = metadata.signatories.map((person) =>
     `<w:tc><w:tcPr><w:tcW w:w="3825" w:type="dxa"/></w:tcPr>
       <w:p><w:pPr><w:spacing w:after="1200"/></w:pPr><w:r><w:t></w:t></w:r></w:p>
@@ -351,14 +351,14 @@ async function createSoldAssetsPdf(report, metadata, PDFDocumentImplementation) 
     const pageHeight = document.page.height;
     const left = 36;
     const tableWidth = pageWidth - left * 2;
-    const columns = [34, 150, 155, 90, 68, tableWidth - 497];
+    const columns = [34, 150, 90, 155, 68, tableWidth - 497];
     const drawLogo = () => {
       document.image(LOGO_PATH, left, 20, { fit: [90, 80], align: "center", valign: "center" });
     };
     const drawTableHeader = (top) => {
       const height = 25;
       document.rect(left, top, tableWidth, height).fillAndStroke("#176b50", "#176b50");
-      const labels = ["No.", "Cabang", "Nama Produk", "Tanggal Terjual", "QTY Terjual", "Nilai Lelang Terjual (Rp)"];
+      const labels = ["No.", "Cabang", "Tanggal Terjual", "Nama Produk", "QTY Terjual", "Nilai Lelang Terjual (Rp)"];
       let x = left;
       document.fillColor("#ffffff").font("Helvetica-Bold").fontSize(9);
       labels.forEach((label, index) => {
@@ -412,8 +412,8 @@ async function createSoldAssetsPdf(report, metadata, PDFDocumentImplementation) 
         y = drawRow([
           index + 1,
           row.branch_name,
-          row.asset_name,
           formatDate(row.sold_date),
+          row.asset_name,
           row.quantity_sold,
           formatRupiah(row.sold_value)
         ], y);
