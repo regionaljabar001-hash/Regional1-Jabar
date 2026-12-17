@@ -37,7 +37,7 @@ async function getSoldAssetsReport(pool, { fromDate, toDate, branchId }) {
   const values = [fromDate, toDate, branchId];
   const { rows } = await pool.query(`
     WITH filtered_sales AS (
-      SELECT s.id, s.sale_date,
+      SELECT s.id, s.sale_date, s.quantity_sold,
              ae.total_price * s.quantity_sold / ae.quantity_listed AS sold_value,
              s.updated_at, b.id AS branch_id, b.name AS branch_name,
              a.id AS asset_id, a.name AS asset_name
@@ -51,6 +51,7 @@ async function getSoldAssetsReport(pool, { fromDate, toDate, branchId }) {
     )
     SELECT 'detail'::text AS row_type, branch_name, asset_name, sale_date::text AS sold_date,
            COUNT(id)::int AS transaction_count,
+           SUM(quantity_sold)::int AS quantity_sold,
            COALESCE(SUM(sold_value), 0)::text AS sold_value,
            NULL::text AS total_value, NULL::timestamptz AS last_updated_at
     FROM filtered_sales
@@ -58,7 +59,9 @@ async function getSoldAssetsReport(pool, { fromDate, toDate, branchId }) {
     UNION ALL
     SELECT 'total'::text AS row_type, NULL::text AS branch_name, NULL::text AS asset_name,
            NULL::text AS sold_date,
-           COUNT(id)::int AS transaction_count, NULL::text AS sold_value,
+           COUNT(id)::int AS transaction_count,
+           COALESCE(SUM(quantity_sold), 0)::int AS quantity_sold,
+           NULL::text AS sold_value,
            COALESCE(SUM(sold_value), 0)::text AS total_value, MAX(updated_at) AS last_updated_at
     FROM filtered_sales
     ORDER BY row_type, sold_date DESC, branch_name, asset_name
@@ -68,6 +71,7 @@ async function getSoldAssetsReport(pool, { fromDate, toDate, branchId }) {
     rows: rows.filter((row) => row.row_type === "detail"),
     totals: {
       transaction_count: totalsRow.transaction_count,
+      total_quantity: totalsRow.quantity_sold,
       total_value: totalsRow.total_value,
       last_updated_at: totalsRow.last_updated_at
     }
@@ -95,7 +99,7 @@ async function createSoldAssetsExcel(report, metadata, JSZipImplementation) {
     { values: [`Jumlah transaksi aset terjual: ${report.totals.transaction_count}`] },
     { values: [`Data diperbarui: ${formatTimestamp(report.totals.last_updated_at)}`] },
     { values: [] },
-    { values: ["No.", "Cabang", "Nama Produk", "Tanggal Terjual", "Nilai Lelang Terjual (Rp)"], style: 2 }
+    { values: ["No.", "Cabang", "Nama Produk", "Tanggal Terjual", "QTY Terjual", "Nilai Lelang Terjual (Rp)"], style: 2 }
   ];
   report.rows.forEach((row, index) => {
     rows.push({
@@ -104,31 +108,37 @@ async function createSoldAssetsExcel(report, metadata, JSZipImplementation) {
         row.branch_name,
         row.asset_name,
         formatDate(row.sold_date),
+        Number(row.quantity_sold),
         Number(row.sold_value)
       ]
     });
   });
   rows.push({
-    values: ["", "TOTAL", "", "", Number(report.totals.total_value)],
+    values: ["", "TOTAL", "", "", Number(report.totals.total_quantity), Number(report.totals.total_value)],
     style: 4,
-    numberStyle: 5
+    numberStyles: { 4: 0, 5: 5 }
   });
 
   const merges = [];
   const xmlRows = rows.map((row, rowIndex) => {
     const rowNumber = rowIndex + 1;
-    if (rowIndex >= 4 && rowIndex < 10) merges.push(`A${rowNumber}:E${rowNumber}`);
+    if (rowIndex >= 4 && rowIndex < 10) merges.push(`A${rowNumber}:F${rowNumber}`);
     const cells = row.values.map((value, columnIndex) =>
-      excelCell(value, `${"ABCDE"[columnIndex]}${rowNumber}`, row.style || 0, row.numberStyle || 3)
+      excelCell(
+        value,
+        `${"ABCDEF"[columnIndex]}${rowNumber}`,
+        row.style || 0,
+        row.numberStyles?.[columnIndex] ?? (columnIndex === 5 ? row.numberStyle || 3 : 0)
+      )
     ).join("");
     return `<row r="${rowNumber}">${cells}</row>`;
   }).join("");
   const worksheet = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
-  <dimension ref="A1:E${rows.length}"/>
+  <dimension ref="A1:F${rows.length}"/>
   <sheetViews><sheetView workbookViewId="0"/></sheetViews>
   <sheetFormatPr defaultRowHeight="20"/>
-  <cols><col min="1" max="1" width="8" customWidth="1"/><col min="2" max="2" width="38" customWidth="1"/><col min="3" max="3" width="28" customWidth="1"/><col min="4" max="4" width="22" customWidth="1"/><col min="5" max="5" width="25" customWidth="1"/></cols>
+  <cols><col min="1" max="1" width="8" customWidth="1"/><col min="2" max="2" width="38" customWidth="1"/><col min="3" max="3" width="28" customWidth="1"/><col min="4" max="4" width="22" customWidth="1"/><col min="5" max="5" width="14" customWidth="1"/><col min="6" max="6" width="25" customWidth="1"/></cols>
   <sheetData>${xmlRows}</sheetData>
   <mergeCells count="${merges.length}">${merges.map((merge) => `<mergeCell ref="${merge}"/>`).join("")}</mergeCells>
   <pageMargins left="0.3" right="0.3" top="0.5" bottom="0.5" header="0.2" footer="0.2"/>
@@ -257,7 +267,7 @@ function wordTable(rows, widths, { header = false, total = false } = {}) {
       value,
       widths[index],
       {
-        align: index === 4 ? "right" : "left",
+        align: index >= 4 ? "right" : "left",
         bold: isHeader || isTotal,
         fill: isHeader ? "176B50" : isTotal ? "EAF5EF" : null,
         size: isHeader ? 18 : 20
@@ -269,16 +279,17 @@ function wordTable(rows, widths, { header = false, total = false } = {}) {
 }
 
 async function createSoldAssetsWord(report, metadata, JSZipImplementation) {
-  const tableRows = [["No.", "Cabang", "Nama Produk", "Tanggal Terjual", "Nilai Lelang Terjual (Rp)"]];
+  const tableRows = [["No.", "Cabang", "Nama Produk", "Tanggal Terjual", "QTY Terjual", "Nilai Lelang Terjual (Rp)"]];
   report.rows.forEach((row, index) => tableRows.push([
     String(index + 1),
     row.branch_name,
     row.asset_name,
     formatDate(row.sold_date),
+    String(row.quantity_sold),
     formatRupiah(row.sold_value)
   ]));
-  tableRows.push(["", "TOTAL", "", "", formatRupiah(report.totals.total_value)]);
-  const widths = [700, 3800, 3800, 2200, 3200];
+  tableRows.push(["", "TOTAL", "", "", String(report.totals.total_quantity), formatRupiah(report.totals.total_value)]);
+  const widths = [650, 3300, 3200, 2100, 1300, 3200];
   const signatures = metadata.signatories.map((person) =>
     `<w:tc><w:tcPr><w:tcW w:w="3825" w:type="dxa"/></w:tcPr>
       <w:p><w:pPr><w:spacing w:after="1200"/></w:pPr><w:r><w:t></w:t></w:r></w:p>
@@ -340,18 +351,18 @@ async function createSoldAssetsPdf(report, metadata, PDFDocumentImplementation) 
     const pageHeight = document.page.height;
     const left = 36;
     const tableWidth = pageWidth - left * 2;
-    const columns = [34, 150, 180, 90, tableWidth - 454];
+    const columns = [34, 150, 155, 90, 68, tableWidth - 497];
     const drawLogo = () => {
       document.image(LOGO_PATH, left, 20, { fit: [90, 80], align: "center", valign: "center" });
     };
     const drawTableHeader = (top) => {
       const height = 25;
       document.rect(left, top, tableWidth, height).fillAndStroke("#176b50", "#176b50");
-      const labels = ["No.", "Cabang", "Nama Produk", "Tanggal Terjual", "Nilai Lelang Terjual (Rp)"];
+      const labels = ["No.", "Cabang", "Nama Produk", "Tanggal Terjual", "QTY Terjual", "Nilai Lelang Terjual (Rp)"];
       let x = left;
       document.fillColor("#ffffff").font("Helvetica-Bold").fontSize(9);
       labels.forEach((label, index) => {
-        const align = index === 4 ? "right" : "left";
+        const align = index >= 4 ? "right" : "left";
         document.text(label, x + 6, top + 8, { width: columns[index] - 12, align });
         x += columns[index];
       });
@@ -366,7 +377,7 @@ async function createSoldAssetsPdf(report, metadata, PDFDocumentImplementation) 
         document.rect(x, top, columns[index], height).stroke("#b7c8bd");
         document.text(String(value ?? ""), x + 6, top + 7, {
           width: columns[index] - 12,
-          align: index === 4 ? "right" : "left",
+          align: index >= 4 ? "right" : "left",
           ellipsis: true
         });
         x += columns[index];
@@ -403,17 +414,18 @@ async function createSoldAssetsPdf(report, metadata, PDFDocumentImplementation) 
           row.branch_name,
           row.asset_name,
           formatDate(row.sold_date),
+          row.quantity_sold,
           formatRupiah(row.sold_value)
         ], y);
       });
     } else {
-      y = drawRow(["", "Data transaksi belum tersedia", "", "", ""], y);
+      y = drawRow(["", "Data transaksi belum tersedia", "", "", "", ""], y);
     }
     if (y + 135 > pageHeight - 36) {
       document.addPage({ size: "A4", layout: "landscape", margin: 36 });
       y = 45;
     }
-    y = drawRow(["", "TOTAL", "", "", formatRupiah(report.totals.total_value)], y, true);
+    y = drawRow(["", "TOTAL", "", "", report.totals.total_quantity, formatRupiah(report.totals.total_value)], y, true);
     drawSignatures(y + 10);
     document.end();
   });

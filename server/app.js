@@ -870,6 +870,7 @@ function createApp({
       rows: report.rows,
       totals: {
         transactionCount: Number(report.totals.transaction_count),
+        totalQuantity: Number(report.totals.total_quantity),
         totalValue: report.totals.total_value
       },
       lastUpdatedAt: report.totals.last_updated_at

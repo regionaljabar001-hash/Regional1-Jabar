@@ -281,7 +281,7 @@ h1 span { color: #176b50; }
 .report-table th, .report-table td { border-bottom: 1px solid #e5ebe7; padding: 12px 10px; }
 .report-table th { background: #176b50; color: #fff; font-size: 10px; letter-spacing: .3px; white-space: nowrap; }
 .report-table td { font-size: 12px; }
-.report-currency, .report-table tfoot th:last-child { text-align: right; white-space: nowrap; }
+.report-quantity, .report-currency, .report-table tfoot th:last-child { text-align: right; white-space: nowrap; }
 .report-table tfoot th { background: #eaf5ef; color: #153f35; font-weight: 800; }
 .report-empty { color: #71807a; text-align: center; }
 .report-region-options { display: grid; gap: 16px; grid-template-columns: repeat(2, minmax(0, 1fr)); margin-top: 25px; }

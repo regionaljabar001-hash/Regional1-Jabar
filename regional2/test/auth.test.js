@@ -17,10 +17,12 @@ const reportRows = [{
   asset_name: "Laptop",
   sold_date: "2026-06-02",
   transaction_count: 1,
+  quantity_sold: 2,
   sold_value: "30000.00"
 }];
 const reportTotals = {
   transaction_count: 1,
+  total_quantity: 2,
   total_value: "30000.00",
   last_updated_at: "2026-06-02T09:00:00.000Z"
 };
@@ -31,7 +33,7 @@ const pool = {
       return {
         rows: [
           ...reportRows.map((row) => ({ ...row, row_type: "detail" })),
-          { row_type: "total", ...reportTotals }
+          { row_type: "total", quantity_sold: reportTotals.total_quantity, ...reportTotals }
         ]
       };
     }
@@ -150,8 +152,9 @@ test("sold-asset reports require the Regional 2 session and only query the Regio
   const data = await response.json();
   assert.equal(data.region, "Regional 2");
   assert.equal(data.branchLabel, "Kantor Cabang Bekasi");
-  assert.deepEqual(data.totals, { transactionCount: 1, totalValue: "30000.00" });
+  assert.deepEqual(data.totals, { transactionCount: 1, totalQuantity: 2, totalValue: "30000.00" });
   assert.equal(data.rows[0].sold_date, "2026-06-02");
+  assert.equal(data.rows[0].quantity_sold, 2);
 
   const word = await fetch(`${origin}/api/reports/sold-assets.docx`, {
     headers: { Cookie: cookie }

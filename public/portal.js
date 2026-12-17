@@ -117,11 +117,13 @@ function makeFilters() {
 
 function renderReport(report) {
   const count = Number(report.totals.transactionCount || 0);
+  const quantity = Number(report.totals.totalQuantity || 0);
   const total = Number(report.totals.totalValue || 0);
   document.querySelector("#report-region-name").textContent = report.region;
   document.querySelector("#report-period").textContent = report.period;
   document.querySelector("#report-branch-name").textContent = report.branchLabel;
   document.querySelector("#report-transaction-count").textContent = numberFormat.format(count);
+  document.querySelector("#report-total-quantity").textContent = numberFormat.format(quantity);
   document.querySelector("#report-sales-total").textContent = currencyFormat.format(total);
   document.querySelector("#report-total-value").textContent = currencyFormat.format(total);
   document.querySelector("#report-updated-at").textContent = formatTimestamp(report.lastUpdatedAt);
@@ -132,9 +134,10 @@ function renderReport(report) {
         <td>${escapeHtml(row.branch_name)}</td>
         <td>${escapeHtml(row.asset_name)}</td>
         <td>${escapeHtml(formatDate(row.sold_date))}</td>
+        <td class="report-quantity">${numberFormat.format(Number(row.quantity_sold || 0))}</td>
         <td class="report-currency">${currencyFormat.format(Number(row.sold_value || 0))}</td>
       </tr>`).join("")
-    : '<tr><td class="report-empty" colspan="5">Data transaksi belum tersedia untuk filter yang dipilih.</td></tr>';
+    : '<tr><td class="report-empty" colspan="6">Data transaksi belum tersedia untuk filter yang dipilih.</td></tr>';
   const signatures = (selectedRegion === "regional1"
     ? [
       ["Tri Setya Y", "Supervisor Admin"],
