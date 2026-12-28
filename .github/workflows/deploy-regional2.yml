@@ -57,12 +57,14 @@ jobs:
       - name: Setup SSH
         env:
           VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
-          VPS_HOST_KEY: ${{ secrets.VPS_HOST_KEY }}
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_PORT: ${{ secrets.VPS_PORT }}
         run: |
           set -euo pipefail
 
           test -n "$VPS_SSH_KEY"
-          test -n "$VPS_HOST_KEY"
+          : "${VPS_HOST:?VPS_HOST belum diatur}"
+          VPS_PORT="${VPS_PORT:-22}"
 
           mkdir -p ~/.ssh
           chmod 700 ~/.ssh
@@ -70,7 +72,20 @@ jobs:
           printf '%s\n' "$VPS_SSH_KEY" > ~/.ssh/id_ed25519
           chmod 600 ~/.ssh/id_ed25519
 
-          printf '%s\n' "$VPS_HOST_KEY" > ~/.ssh/known_hosts
+          HOST_KEYS="$(ssh-keyscan -T 10 -p "$VPS_PORT" -t rsa "$VPS_HOST" 2>/dev/null)"
+          if [ -z "$HOST_KEYS" ]; then
+            echo "::error::Tidak dapat mengambil RSA host key dari VPS."
+            exit 1
+          fi
+
+          EXPECTED_FINGERPRINT='SHA256:c/tAPUZEmj0HQwuhGfYzxqRwGxXoWqMzqNCiIdM692U'
+          ACTUAL_FINGERPRINT="$(printf '%s\n' "$HOST_KEYS" | ssh-keygen -lf - | awk '{print $2}')"
+          if [ "$ACTUAL_FINGERPRINT" != "$EXPECTED_FINGERPRINT" ]; then
+            echo "::error::Fingerprint host VPS tidak cocok. Expected $EXPECTED_FINGERPRINT, received $ACTUAL_FINGERPRINT."
+            exit 1
+          fi
+
+          printf '%s\n' "$HOST_KEYS" > ~/.ssh/known_hosts
           chmod 600 ~/.ssh/known_hosts
 
       - name: Provision Regional 02 VPS
