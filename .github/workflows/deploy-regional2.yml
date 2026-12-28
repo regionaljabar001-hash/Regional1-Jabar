@@ -88,6 +88,28 @@ jobs:
           printf '%s\n' "$HOST_KEYS" > ~/.ssh/known_hosts
           chmod 600 ~/.ssh/known_hosts
 
+      - name: Verify VPS SSH authentication
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          VPS_PORT: ${{ secrets.VPS_PORT }}
+        run: |
+          set -euo pipefail
+
+          : "${VPS_HOST:?VPS_HOST belum diatur}"
+          : "${VPS_USER:?VPS_USER belum diatur}"
+          VPS_PORT="${VPS_PORT:-22}"
+
+          if ! ssh -i ~/.ssh/id_ed25519 \
+            -p "$VPS_PORT" \
+            -o BatchMode=yes \
+            -o StrictHostKeyChecking=yes \
+            "$VPS_USER@$VPS_HOST" 'true'; then
+            echo "::error::SSH auth failed. Add this public key to $VPS_USER/.ssh/authorized_keys:"
+            ssh-keygen -y -f ~/.ssh/id_ed25519
+            exit 1
+          fi
+
       - name: Provision Regional 02 VPS
         env:
           VPS_HOST: ${{ secrets.VPS_HOST }}
