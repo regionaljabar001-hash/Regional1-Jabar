@@ -47,12 +47,15 @@ jobs:
       - name: Setup SSH
         env:
           VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY_2 }}
-          VPS_HOST_KEY: ${{ secrets.VPS_HOST_KEY }}
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_PORT: ${{ secrets.VPS_PORT }}
+          EXPECTED_HOST_FINGERPRINT: 'SHA256:t3h4GKdD00v3k5aEABh5IuzHepcFQdK2uUySayh/C+M'
         run: |
           set -euo pipefail
 
           test -n "$VPS_SSH_KEY"
-          test -n "$VPS_HOST_KEY"
+          : "${VPS_HOST:?VPS_HOST belum diatur}"
+          VPS_PORT="${VPS_PORT:-22}"
 
           mkdir -p ~/.ssh
           chmod 700 ~/.ssh
@@ -60,7 +63,21 @@ jobs:
           printf '%s\n' "$VPS_SSH_KEY" > ~/.ssh/id_ed25519
           chmod 600 ~/.ssh/id_ed25519
 
-          printf '%s\n' "$VPS_HOST_KEY" > ~/.ssh/known_hosts
+          HOST_KEYS="$(
+            ssh-keyscan -T 15 -p "$VPS_PORT" -t rsa "$VPS_HOST" 2>/dev/null
+          )"
+          test -n "$HOST_KEYS"
+          ACTUAL_HOST_FINGERPRINT="$(
+            printf '%s\n' "$HOST_KEYS" | ssh-keygen -lf -
+          )"
+          if ! grep -Fq "$EXPECTED_HOST_FINGERPRINT" <<< "$ACTUAL_HOST_FINGERPRINT"; then
+            echo "::error::Fingerprint VPS tidak cocok."
+            echo "Expected: $EXPECTED_HOST_FINGERPRINT"
+            echo "Actual: $ACTUAL_HOST_FINGERPRINT"
+            exit 1
+          fi
+
+          printf '%s\n' "$HOST_KEYS" > ~/.ssh/known_hosts
           chmod 600 ~/.ssh/known_hosts
 
       - name: Upload Application
