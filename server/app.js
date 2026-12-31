@@ -888,6 +888,7 @@ function createApp({
       period: metadata.period,
       branchLabel: metadata.branchLabel,
       rows: report.rows,
+      incomeRows: report.incomeRows,
       totals: {
         transactionCount: Number(report.totals.transaction_count),
         totalQuantity: Number(report.totals.total_quantity),

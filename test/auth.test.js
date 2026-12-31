@@ -50,6 +50,32 @@ const reportRows = [
     sold_value: "200000.00"
   }
 ];
+const reportIncomeRows = [
+  {
+    branch_name: "Kantor Cabang Bekasi",
+    asset_name: "Regulator Gas",
+    sold_date: "2026-06-02",
+    quantity_sold: 2,
+    actual_sale_total: "100000.00",
+    deposit_status: "not_deposited"
+  },
+  {
+    branch_name: "Kantor Cabang Bekasi",
+    asset_name: "Kompor Gas",
+    sold_date: "2026-06-01",
+    quantity_sold: 1,
+    actual_sale_total: "200000.00",
+    deposit_status: "deposited_regional"
+  },
+  {
+    branch_name: "Kantor Cabang Bekasi",
+    asset_name: "Lemari Pakaian",
+    sold_date: "2026-06-01",
+    quantity_sold: 3,
+    actual_sale_total: "50000.00",
+    deposit_status: "deposited_hq"
+  }
+];
 const reportTotals = {
   transaction_count: 3,
   total_quantity: 6,
@@ -68,6 +94,7 @@ const pool = {
       return {
         rows: [
           ...reportRows.map((row) => ({ ...row, row_type: "detail" })),
+          ...reportIncomeRows.map((row) => ({ ...row, row_type: "income" })),
           {
             row_type: "total",
             transaction_count: reportTotals.transaction_count,
@@ -225,6 +252,11 @@ test("the main URL shows the regional dashboard selector", async () => {
   assert.match(html, /data-report-region="regional1"/);
   assert.match(html, /data-report-region="regional2"/);
   assert.match(html, /id="auction-deduction-form"/);
+  assert.match(html, /Rincian Uang Masuk Hasil Lelang/);
+  assert.match(html, /Rincian Aset Terjual/);
+  assert.match(html, /Penginputan Uang Keluar/);
+  assert.match(html, /Pengelompokan Uang menurut Kategori Setoran/);
+  assert.match(html, /id="auction-income-rows"/);
   assert.match(html, /id="not-deposited-balance"/);
   assert.match(html, /Tanggal Keluar/);
   assert.match(html, /Kategori uang hasil lelang/);
@@ -275,6 +307,7 @@ test("sold-asset reports require the Regional 1 session and only query the Regio
   assert.match(reportQuerySql, /SUM\(sold_value\)/);
   assert.match(reportQuerySql, /s\.total_price AS actual_sale_value/);
   assert.match(reportQuerySql, /deposit_status = 'deposited_regional'/);
+  assert.match(reportQuerySql, /'income'::text AS row_type/);
   assert.match(reportQuerySql, /SUM\(quantity_sold\)::int AS quantity_sold/);
   assert.match(reportQuerySql, /GROUP BY branch_id, branch_name, asset_id, asset_name, sale_date/);
   const data = await response.json();
@@ -308,6 +341,12 @@ test("sold-asset reports require the Regional 1 session and only query the Regio
   assert.deepEqual(data.rows.map((row) => row.asset_name), ["Regulator Gas", "Kompor Gas", "Lemari Pakaian"]);
   assert.equal(data.rows[0].sold_date, "2026-06-02");
   assert.equal(data.rows[0].quantity_sold, 2);
+  assert.deepEqual(data.incomeRows.map((row) => [row.actual_sale_total, row.deposit_status]), [
+    ["100000.00", "not_deposited"],
+    ["200000.00", "deposited_regional"],
+    ["50000.00", "deposited_hq"]
+  ]);
+  assert.equal(data.incomeRows.reduce((total, row) => total + Number(row.actual_sale_total), 0), 350000);
   assert.equal(data.lastUpdatedAt, reportTotals.last_updated_at);
 });
 
@@ -465,7 +504,10 @@ test("sold-asset reports export valid PDF, Excel, and Word documents", async () 
 
   const portal = await fetch(origin);
   const portalHtml = await portal.text();
-  assert.ok(portalHtml.indexOf("Tanggal Terjual</th>") < portalHtml.indexOf("Nama Produk</th>"));
+  const soldAssetsHeading = portalHtml.indexOf("Rincian Aset Terjual");
+  assert.ok(soldAssetsHeading >= 0);
+  assert.ok(portalHtml.indexOf("Tanggal Terjual</th>", soldAssetsHeading)
+    < portalHtml.indexOf("Nama Produk</th>", soldAssetsHeading));
   const portalCss = await fetch(`${origin}/portal.css`).then((response) => response.text());
   assert.match(portalCss, /@page\s*\{\s*size:\s*330mm 210mm;/);
 
@@ -488,6 +530,8 @@ test("sold-asset reports export valid PDF, Excel, and Word documents", async () 
   assert.match(excelSheet, /Uang disetor Regional/);
   assert.match(excelSheet, /Uang disetor kantor pusat/);
   assert.match(excelSheet, /Tanggal Keluar/);
+  assert.match(excelSheet, /RINCIAN UANG MASUK HASIL LELANG/);
+  assert.match(excelSheet, /Uang Masuk \(Rp\)/);
   assert.match(excelSheet, /Biaya angkut/);
   assert.match(excelSheet, /Nama Produk/);
   assert.match(excelSheet, /QTY Terjual/);
@@ -509,6 +553,8 @@ test("sold-asset reports export valid PDF, Excel, and Word documents", async () 
   assert.match(wordDocument, /Uang disetor Regional/);
   assert.match(wordDocument, /Uang disetor kantor pusat/);
   assert.match(wordDocument, /Tanggal Keluar/);
+  assert.match(wordDocument, /RINCIAN UANG MASUK HASIL LELANG/);
+  assert.match(wordDocument, /Uang Masuk \(Rp\)/);
   assert.match(wordDocument, /Biaya angkut/);
   assert.match(wordDocument, /Nama Produk/);
   assert.match(wordDocument, /QTY Terjual/);

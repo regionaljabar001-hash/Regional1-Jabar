@@ -142,7 +142,19 @@
                 <article><span>Total pengeluaran uang lelang</span><strong id="report-deductions-total">Rp0</strong></article>
                 <article class="report-ending-balance"><span>Saldo akhir</span><strong id="report-ending-balance">Rp0</strong></article>
               </div>
-              <h3 class="report-section-heading">Saldo menurut kategori setoran</h3>
+              <h3 class="report-section-heading">Rincian Uang Masuk Hasil Lelang</h3>
+              <div class="report-table-wrap">
+                <table class="report-table income-report-table">
+                  <thead>
+                    <tr><th>No.</th><th>Cabang</th><th>Tanggal Transaksi</th><th>Nama Produk</th><th>Kategori Setoran</th><th>Uang Masuk (Rp)</th></tr>
+                  </thead>
+                  <tbody id="auction-income-rows"></tbody>
+                  <tfoot>
+                    <tr><th colspan="5">TOTAL UANG MASUK</th><th id="report-income-total">Rp0</th></tr>
+                  </tfoot>
+                </table>
+              </div>
+              <h3 class="report-section-heading">Pengelompokan Uang menurut Kategori Setoran</h3>
               <div class="report-table-wrap">
                 <table class="report-table deposit-balance-table">
                   <thead><tr><th>Kategori uang hasil lelang</th><th>Hasil penjualan (Rp)</th><th>Pengeluaran (Rp)</th><th>Saldo akhir (Rp)</th></tr></thead>
@@ -154,6 +166,7 @@
                   <tfoot><tr><th>TOTAL</th><th id="deposit-total-proceeds">Rp0</th><th id="deposit-total-expenses">Rp0</th><th id="deposit-total-balance">Rp0</th></tr></tfoot>
                 </table>
               </div>
+              <h3 class="report-section-heading">Rincian Aset Terjual</h3>
               <div class="report-table-wrap">
                 <table class="report-table">
                   <thead>
@@ -181,7 +194,7 @@
               <footer class="report-signatures" id="report-signatures"></footer>
             </article>
             <details class="deduction-entry-panel" id="deduction-entry-panel">
-              <summary>Menu pengurangan uang lelang</summary>
+              <summary>Penginputan Uang Keluar</summary>
               <p>Catat pengeluaran berdasarkan cabang, tanggal uang keluar, dan keterangannya. Data Regional 1 dan Regional 2 tersimpan terpisah.</p>
               <form id="auction-deduction-form" class="deduction-form">
                 <label>Cabang

@@ -13,6 +13,11 @@ const currencyFormat = new Intl.NumberFormat("id-ID", {
   currency: "IDR",
   maximumFractionDigits: 2
 });
+const depositStatusLabels = {
+  not_deposited: "Uang belum disetor",
+  deposited_regional: "Uang disetor Regional",
+  deposited_hq: "Uang disetor kantor pusat"
+};
 const regions = {
   regional1: {
     apiBase: "/api",
@@ -146,6 +151,8 @@ function renderReport(report) {
   document.querySelector("#report-total-value").textContent = currencyFormat.format(total);
   document.querySelector("#report-financial-proceeds").textContent =
     currencyFormat.format(Number(financial.proceeds || 0));
+  document.querySelector("#report-income-total").textContent =
+    currencyFormat.format(Number(financial.proceeds || 0));
   document.querySelector("#report-deductions-total").textContent =
     currencyFormat.format(Number(financial.deductions_total || 0));
   document.querySelector("#report-deductions-table-total").textContent =
@@ -174,6 +181,22 @@ function renderReport(report) {
     currencyFormat.format(Number(financial.ending_balance || 0));
   deductionForm.elements.branchId.value = reportForm.elements.branchId.value;
   document.querySelector("#report-updated-at").textContent = formatTimestamp(report.lastUpdatedAt);
+  const incomeRows = Array.isArray(report.incomeRows) ? report.incomeRows : [];
+  document.querySelector("#auction-income-rows").innerHTML = incomeRows.length
+    ? incomeRows.map((row, index) => {
+      const depositStatusLabel = depositStatusLabels[row.deposit_status];
+      if (!depositStatusLabel) throw new Error("Kategori setoran uang masuk tidak valid.");
+      return `
+        <tr>
+          <td>${numberFormat.format(index + 1)}</td>
+          <td>${escapeHtml(row.branch_name)}</td>
+          <td>${escapeHtml(formatDate(row.sold_date))}</td>
+          <td>${escapeHtml(row.asset_name)}</td>
+          <td>${escapeHtml(depositStatusLabel)}</td>
+          <td class="report-currency">${currencyFormat.format(Number(row.actual_sale_total || 0))}</td>
+        </tr>`;
+    }).join("")
+    : '<tr><td class="report-empty" colspan="6">Belum ada transaksi uang masuk untuk filter yang dipilih.</td></tr>';
   document.querySelector("#sold-assets-report-rows").innerHTML = report.rows.length
     ? report.rows.map((row, index) => `
       <tr>
@@ -231,7 +254,8 @@ async function reloadCurrentReport() {
     { credentials: "same-origin", cache: "no-store" }
   );
   const report = await responseData(response);
-  if (!Array.isArray(report.rows) || !report.totals || !report.financial) {
+  if (!Array.isArray(report.rows) || !Array.isArray(report.incomeRows)
+    || !report.totals || !report.financial) {
     throw new Error("Format laporan keuangan tidak valid.");
   }
   renderReport(report);
@@ -301,7 +325,7 @@ reportForm.addEventListener("submit", async (event) => {
       { credentials: "same-origin", cache: "no-store" }
     );
     const report = await responseData(reportResponse);
-    if (!Array.isArray(report.rows) || !report.totals) {
+    if (!Array.isArray(report.rows) || !Array.isArray(report.incomeRows) || !report.totals) {
       throw new Error("Format laporan tidak valid.");
     }
     selectedFilters = filters;

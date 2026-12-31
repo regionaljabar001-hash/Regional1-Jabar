@@ -22,17 +22,61 @@ const auctionDeductions = [{
   description: "Biaya pengiriman",
   amount: "3000.00"
 }];
-const reportRows = [{
-  branch_name: "Kantor Cabang Bekasi",
-  asset_name: "Laptop",
-  sold_date: "2026-06-02",
-  transaction_count: 1,
-  quantity_sold: 2,
-  sold_value: "30000.00"
-}];
+const reportRows = [
+  {
+    branch_name: "Kantor Cabang Bekasi",
+    asset_name: "Laptop",
+    sold_date: "2026-06-02",
+    transaction_count: 1,
+    quantity_sold: 2,
+    sold_value: "15000.00"
+  },
+  {
+    branch_name: "Kantor Cabang Bekasi",
+    asset_name: "Monitor",
+    sold_date: "2026-06-02",
+    transaction_count: 1,
+    quantity_sold: 1,
+    sold_value: "7500.00"
+  },
+  {
+    branch_name: "Kantor Cabang Bekasi",
+    asset_name: "Keyboard",
+    sold_date: "2026-06-02",
+    transaction_count: 1,
+    quantity_sold: 1,
+    sold_value: "7500.00"
+  }
+];
+const reportIncomeRows = [
+  {
+    branch_name: "Kantor Cabang Bekasi",
+    asset_name: "Laptop",
+    sold_date: "2026-06-02",
+    quantity_sold: 2,
+    actual_sale_total: "12000.00",
+    deposit_status: "not_deposited"
+  },
+  {
+    branch_name: "Kantor Cabang Bekasi",
+    asset_name: "Monitor",
+    sold_date: "2026-06-02",
+    quantity_sold: 1,
+    actual_sale_total: "15000.00",
+    deposit_status: "deposited_regional"
+  },
+  {
+    branch_name: "Kantor Cabang Bekasi",
+    asset_name: "Keyboard",
+    sold_date: "2026-06-02",
+    quantity_sold: 1,
+    actual_sale_total: "5000.00",
+    deposit_status: "deposited_hq"
+  }
+];
 const reportTotals = {
-  transaction_count: 1,
-  total_quantity: 2,
+  transaction_count: 3,
+  total_quantity: 4,
   total_value: "30000.00",
   actual_sale_total: "32000.00",
   not_deposited_total: "12000.00",
@@ -47,6 +91,7 @@ const pool = {
       return {
         rows: [
           ...reportRows.map((row) => ({ ...row, row_type: "detail" })),
+          ...reportIncomeRows.map((row) => ({ ...row, row_type: "income" })),
           { row_type: "total", quantity_sold: reportTotals.total_quantity, ...reportTotals }
         ]
       };
@@ -216,7 +261,7 @@ test("sold-asset reports require the Regional 2 session and only query the Regio
   const data = await response.json();
   assert.equal(data.region, "Regional 2");
   assert.equal(data.branchLabel, "Kantor Cabang Bekasi");
-  assert.deepEqual(data.totals, { transactionCount: 1, totalQuantity: 2, totalValue: "30000.00" });
+  assert.deepEqual(data.totals, { transactionCount: 3, totalQuantity: 4, totalValue: "30000.00" });
   assert.deepEqual(data.financial, {
     proceeds: "32000.00",
     deductions_total: "3000.00",
@@ -242,6 +287,12 @@ test("sold-asset reports require the Regional 2 session and only query the Regio
   assert.equal(data.deductions[0].description, "Biaya pengiriman");
   assert.equal(data.rows[0].sold_date, "2026-06-02");
   assert.equal(data.rows[0].quantity_sold, 2);
+  assert.deepEqual(data.incomeRows.map((row) => [row.actual_sale_total, row.deposit_status]), [
+    ["12000.00", "not_deposited"],
+    ["15000.00", "deposited_regional"],
+    ["5000.00", "deposited_hq"]
+  ]);
+  assert.equal(data.incomeRows.reduce((total, row) => total + Number(row.actual_sale_total), 0), 32000);
 
   const word = await fetch(`${origin}/api/reports/sold-assets.docx`, {
     headers: { Cookie: cookie }

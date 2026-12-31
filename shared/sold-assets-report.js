@@ -61,9 +61,25 @@ async function getSoldAssetsReport(pool, { fromDate, toDate, branchId }) {
            NULL::text AS not_deposited_total,
            NULL::text AS deposited_regional_total,
            NULL::text AS deposited_hq_total,
-           NULL::timestamptz AS last_updated_at
+           NULL::timestamptz AS last_updated_at,
+           NULL::text AS deposit_status,
+           NULL::text AS sale_id
     FROM filtered_sales
     GROUP BY branch_id, branch_name, asset_id, asset_name, sale_date
+    UNION ALL
+    SELECT 'income'::text AS row_type, branch_name, asset_name, sale_date::text AS sold_date,
+           1::int AS transaction_count,
+           quantity_sold::int,
+           NULL::text AS sold_value,
+           NULL::text AS total_value,
+           actual_sale_value::text AS actual_sale_total,
+           NULL::text AS not_deposited_total,
+           NULL::text AS deposited_regional_total,
+           NULL::text AS deposited_hq_total,
+           NULL::timestamptz AS last_updated_at,
+           deposit_status,
+           id::text AS sale_id
+    FROM filtered_sales
     UNION ALL
     SELECT 'total'::text AS row_type, NULL::text AS branch_name, NULL::text AS asset_name,
            NULL::text AS sold_date,
@@ -78,13 +94,23 @@ async function getSoldAssetsReport(pool, { fromDate, toDate, branchId }) {
              AS deposited_regional_total,
            COALESCE(SUM(actual_sale_value) FILTER (WHERE deposit_status = 'deposited_hq'), 0)::text
              AS deposited_hq_total,
-           MAX(updated_at) AS last_updated_at
+           MAX(updated_at) AS last_updated_at,
+           NULL::text AS deposit_status,
+           NULL::text AS sale_id
     FROM filtered_sales
-    ORDER BY row_type, sold_date DESC, branch_name, asset_name
+    ORDER BY row_type, sold_date DESC, branch_name, asset_name, sale_id DESC
   `, values);
   const totalsRow = rows.find((row) => row.row_type === "total");
   return {
     rows: rows.filter((row) => row.row_type === "detail"),
+    incomeRows: rows.filter((row) => row.row_type === "income").map((row) => ({
+      branch_name: row.branch_name,
+      asset_name: row.asset_name,
+      sold_date: row.sold_date,
+      quantity_sold: row.quantity_sold,
+      actual_sale_total: row.actual_sale_total,
+      deposit_status: row.deposit_status
+    })),
     totals: {
       transaction_count: totalsRow.transaction_count,
       total_quantity: totalsRow.quantity_sold,
@@ -160,6 +186,17 @@ function summarizeAuctionFinances(totals, deductions) {
   };
 }
 
+function depositStatusLabel(status) {
+  const labels = {
+    not_deposited: "Uang belum disetor",
+    deposited_regional: "Uang disetor Regional",
+    deposited_hq: "Uang disetor kantor pusat"
+  };
+  const label = labels[status];
+  if (!label) throw new Error("Invalid deposit status in auction report.");
+  return label;
+}
+
 function excelCell(value, reference, style = 0, numberStyle = 3) {
   if (value === null || value === undefined || value === "") return "";
   if (typeof value === "number") {
@@ -208,6 +245,29 @@ async function createSoldAssetsExcel(report, metadata, JSZipImplementation) {
     values: ["", "TOTAL", "", "", Number(report.totals.total_quantity), Number(report.totals.total_value)],
     style: 4,
     numberStyles: { 4: 0, 5: 5 }
+  });
+  rows.push({ values: [] });
+  rows.push({ values: ["RINCIAN UANG MASUK HASIL LELANG"], style: 1, merge: true });
+  rows.push({
+    values: ["No.", "Cabang", "Tanggal Transaksi", "Nama Produk", "Kategori Setoran", "Uang Masuk (Rp)"],
+    style: 2
+  });
+  (report.incomeRows || []).forEach((row, index) => {
+    rows.push({
+      values: [
+        index + 1,
+        row.branch_name,
+        formatDate(row.sold_date),
+        row.asset_name,
+        depositStatusLabel(row.deposit_status),
+        Number(row.actual_sale_total)
+      ]
+    });
+  });
+  rows.push({
+    values: ["", "TOTAL UANG MASUK", "", "", "", Number(financial.proceeds)],
+    style: 4,
+    numberStyles: { 5: 5 }
   });
   rows.push({ values: [] });
   rows.push({ values: ["SALDO PER KATEGORI SETORAN"], style: 1, merge: true });
@@ -444,6 +504,17 @@ async function createSoldAssetsWord(report, metadata, JSZipImplementation) {
   ]));
   tableRows.push(["", "TOTAL", "", "", String(report.totals.total_quantity), formatRupiah(report.totals.total_value)]);
   const widths = [650, 3300, 2100, 3200, 1300, 3200];
+  const incomeTableRows = [["No.", "Cabang", "Tanggal Transaksi", "Nama Produk", "Kategori Setoran", "Uang Masuk (Rp)"]];
+  (report.incomeRows || []).forEach((row, index) => incomeTableRows.push([
+    String(index + 1),
+    row.branch_name,
+    formatDate(row.sold_date),
+    row.asset_name,
+    depositStatusLabel(row.deposit_status),
+    formatRupiah(row.actual_sale_total)
+  ]));
+  incomeTableRows.push(["", "TOTAL UANG MASUK", "", "", "", formatRupiah(financial.proceeds)]);
+  const incomeWidths = [650, 3000, 2100, 3200, 3800, 3500];
   const deductionRows = [["No.", "Cabang", "Tanggal Keluar", "Keterangan", "Jumlah Pengeluaran (Rp)"]];
   deductions.forEach((deduction, index) => deductionRows.push([
     String(index + 1),
@@ -491,6 +562,8 @@ async function createSoldAssetsWord(report, metadata, JSZipImplementation) {
     ${wordParagraph(`Saldo akhir: ${formatRupiah(financial.ending_balance)}`, { bold: true })}
     ${wordParagraph(`Data diperbarui: ${formatTimestamp(report.totals.last_updated_at)}`)}
     ${wordTable(tableRows, widths, { header: true, total: true })}
+    ${wordParagraph("RINCIAN UANG MASUK HASIL LELANG", { bold: true, size: 24, color: "176B50" })}
+    ${wordTable(incomeTableRows, incomeWidths, { header: true, total: true, rightAlignFrom: 5 })}
     ${wordParagraph("SALDO PER KATEGORI SETORAN", { bold: true, size: 24, color: "176B50" })}
     ${wordTable(categoryRows, [5000, 3500, 3500, 3800], {
       header: true,
@@ -547,6 +620,7 @@ async function createSoldAssetsPdf(report, metadata, PDFDocumentImplementation) 
     const left = 36;
     const tableWidth = pageWidth - left * 2;
     const columns = [34, 150, 90, 155, 68, tableWidth - 497];
+    const incomeColumns = [34, 120, 90, 145, 210, tableWidth - 599];
     const deductionColumns = [34, 132, 82, tableWidth - 34 - 132 - 82 - 105, 105];
     const balanceColumns = [
       tableWidth * 0.32,
@@ -583,6 +657,37 @@ async function createSoldAssetsPdf(report, metadata, PDFDocumentImplementation) 
           ellipsis: true
         });
         x += columns[index];
+      });
+      return top + height;
+    };
+    const drawIncomeHeader = (top) => {
+      const height = 25;
+      document.rect(left, top, tableWidth, height).fillAndStroke("#176b50", "#176b50");
+      const labels = ["No.", "Cabang", "Tanggal Transaksi", "Nama Produk", "Kategori Setoran", "Uang Masuk (Rp)"];
+      let x = left;
+      document.fillColor("#ffffff").font("Helvetica-Bold").fontSize(9);
+      labels.forEach((label, index) => {
+        document.text(label, x + 6, top + 8, {
+          width: incomeColumns[index] - 12,
+          align: index === labels.length - 1 ? "right" : "left"
+        });
+        x += incomeColumns[index];
+      });
+      document.fillColor("#1d2b27");
+      return top + height;
+    };
+    const drawIncomeRow = (values, top, bold = false) => {
+      const height = 24;
+      let x = left;
+      document.font(bold ? "Helvetica-Bold" : "Helvetica").fontSize(9);
+      values.forEach((value, index) => {
+        document.rect(x, top, incomeColumns[index], height).stroke("#b7c8bd");
+        document.text(String(value ?? ""), x + 6, top + 7, {
+          width: incomeColumns[index] - 12,
+          align: index === values.length - 1 ? "right" : "left",
+          ellipsis: true
+        });
+        x += incomeColumns[index];
       });
       return top + height;
     };
@@ -679,6 +784,38 @@ async function createSoldAssetsPdf(report, metadata, PDFDocumentImplementation) 
       y = 45;
     }
     y = drawRow(["", "TOTAL", "", "", report.totals.total_quantity, formatRupiah(report.totals.total_value)], y, true);
+    if (y + 90 > pageHeight - 36) {
+      document.addPage({ size: [...F4_LANDSCAPE], margin: 36 });
+      y = 45;
+    }
+    y += 14;
+    document.font("Helvetica-Bold").fontSize(10).text("RINCIAN UANG MASUK HASIL LELANG", left, y);
+    y += 18;
+    y = drawIncomeHeader(y);
+    const incomeRows = report.incomeRows || [];
+    if (incomeRows.length) {
+      incomeRows.forEach((row, index) => {
+        if (y + 24 > pageHeight - 90) {
+          document.addPage({ size: [...F4_LANDSCAPE], margin: 36 });
+          y = drawIncomeHeader(45);
+        }
+        y = drawIncomeRow([
+          index + 1,
+          row.branch_name,
+          formatDate(row.sold_date),
+          row.asset_name,
+          depositStatusLabel(row.deposit_status),
+          formatRupiah(row.actual_sale_total)
+        ], y);
+      });
+    } else {
+      y = drawIncomeRow(["", "Belum ada transaksi uang masuk", "", "", "", ""], y);
+    }
+    if (y + 90 > pageHeight - 36) {
+      document.addPage({ size: [...F4_LANDSCAPE], margin: 36 });
+      y = 45;
+    }
+    y = drawIncomeRow(["", "TOTAL UANG MASUK", "", "", "", formatRupiah(financial.proceeds)], y, true);
     if (y + 180 > pageHeight - 36) {
       document.addPage({ size: [...F4_LANDSCAPE], margin: 36 });
       y = 45;
