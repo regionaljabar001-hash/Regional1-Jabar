@@ -21,6 +21,16 @@ jobs:
     defaults:
       run:
         working-directory: regional2
+        - name: Verify SSH Key Fingerprint
+  env:
+    SSH_PRIVATE_KEY: ${{ secrets.VPS_SSH_KEY_2 }}
+  run: |
+    set -euo pipefail
+    mkdir -p ~/.ssh
+    printf '%s\n' "$SSH_PRIVATE_KEY" > ~/.ssh/regional02_key
+    chmod 600 ~/.ssh/regional02_key
+    ssh-keygen -y -f ~/.ssh/regional02_key | ssh-keygen -lf -
+    rm -f ~/.ssh/regional02_key
 
     steps:
       - name: Checkout Repository
