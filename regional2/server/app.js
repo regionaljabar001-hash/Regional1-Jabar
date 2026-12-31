@@ -991,21 +991,27 @@ function createApp({
   app.get("/api/reports/sold-assets.docx", requireInternal,
     asyncRoute(async (req, res) => sendSoldAssetsExport(req, res, "docx")));
 
-  app.post("/api/auction-deductions", requireInternal, asyncRoute(async (req, res) => {
-    const branchId = requireInteger(req.body.branchId, "Cabang", { minimum: 1 });
-    const deductionDate = requireDate(req.body.deductionDate, "Tanggal keluar");
-    const description = requireValue(req.body.description, "Keterangan");
+  function parseAuctionDeductionInput(body) {
+    const branchId = requireInteger(body.branchId, "Cabang", { minimum: 1 });
+    const deductionDate = requireDate(body.deductionDate, "Tanggal keluar");
+    const description = requireValue(body.description, "Keterangan");
     if (description.length > 250) {
       const error = new Error("Keterangan maksimal 250 karakter.");
       error.status = 400;
       throw error;
     }
-    const amount = requireMoney(req.body.amount, "Jumlah pengeluaran");
+    const amount = requireMoney(body.amount, "Jumlah pengeluaran");
     if (Number(amount) <= 0) {
       const error = new Error("Jumlah pengeluaran harus lebih besar dari nol.");
       error.status = 400;
       throw error;
     }
+    return { branchId, deductionDate, description, amount };
+  }
+
+  app.post("/api/auction-deductions", requireInternal, asyncRoute(async (req, res) => {
+    const { branchId, deductionDate, description, amount } =
+      parseAuctionDeductionInput(req.body);
     const branch = await pool.query("SELECT id FROM branches WHERE id = $1", [branchId]);
     if (!branch.rowCount) {
       const error = new Error("Cabang tidak ditemukan.");
@@ -1018,6 +1024,30 @@ function createApp({
       RETURNING id, branch_id, deduction_date, description, amount
     `, [branchId, deductionDate, description, amount]);
     res.status(201).json(rows[0]);
+  }));
+
+  app.put("/api/auction-deductions/:id", requireInternal, asyncRoute(async (req, res) => {
+    const id = requireInteger(req.params.id, "ID pengeluaran", { minimum: 1 });
+    const { branchId, deductionDate, description, amount } =
+      parseAuctionDeductionInput(req.body);
+    const branch = await pool.query("SELECT id FROM branches WHERE id = $1", [branchId]);
+    if (!branch.rowCount) {
+      const error = new Error("Cabang tidak ditemukan.");
+      error.status = 404;
+      throw error;
+    }
+    const result = await pool.query(`
+      UPDATE auction_deductions
+      SET branch_id = $1, deduction_date = $2, description = $3, amount = $4
+      WHERE id = $5
+      RETURNING id, branch_id, deduction_date, description, amount
+    `, [branchId, deductionDate, description, amount, id]);
+    if (!result.rowCount) {
+      const error = new Error("Data pengeluaran tidak ditemukan.");
+      error.status = 404;
+      throw error;
+    }
+    res.json(result.rows[0]);
   }));
 
   app.delete("/api/auction-deductions/:id", requireInternal, asyncRoute(async (req, res) => {

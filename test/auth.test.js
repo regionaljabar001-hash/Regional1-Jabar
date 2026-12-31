@@ -14,6 +14,7 @@ let reportQueryValues;
 let reportQuerySql;
 let deductionQueryValues;
 let deductionInsertValues;
+let deductionUpdateValues;
 let deductionDeleteValues;
 let saleInsertValues;
 const auctionDeductions = [{
@@ -131,6 +132,20 @@ const pool = {
         branch_name: branches.find((branch) => branch.id === String(values[0])).name
       });
       return { rows: [deduction] };
+    }
+    if (sql.includes("UPDATE auction_deductions")) {
+      deductionUpdateValues = values;
+      const index = auctionDeductions.findIndex((deduction) => deduction.id === String(values[4]));
+      if (index < 0) return { rows: [], rowCount: 0 };
+      const updated = {
+        ...auctionDeductions[index],
+        branch_id: String(values[0]),
+        deduction_date: values[1],
+        description: values[2],
+        amount: values[3]
+      };
+      auctionDeductions[index] = updated;
+      return { rows: [updated], rowCount: 1 };
     }
     if (sql.includes("DELETE FROM auction_deductions")) {
       deductionDeleteValues = values;
@@ -270,6 +285,8 @@ test("the main URL shows the regional dashboard selector", async () => {
   assert.match(script, /\["II Yulianto", "Manager Ops"\]/);
   assert.doesNotMatch(script, /\["Yulianto", "Manager Ops II"\]/);
   assert.match(script, /categories\.deposited_regional/);
+  assert.match(script, /data-edit-deduction=/);
+  assert.match(script, /method: isEditing \? "PUT" : "POST"/);
 });
 
 test("the supplied CMS logo is served to the report template", async () => {
@@ -384,6 +401,18 @@ test("auction deductions require the regional PIN and update the branch-filtered
   });
   assert.equal(invalid.status, 400);
 
+  const unauthenticatedUpdate = await fetch(`${endpoint}/6`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      branchId: 1,
+      deductionDate: "2026-06-04",
+      description: "Biaya diperbarui",
+      amount: "30000"
+    })
+  });
+  assert.equal(unauthenticatedUpdate.status, 401);
+
   const created = await fetch(endpoint, {
     method: "POST",
     headers: { "Content-Type": "application/json", Cookie: cookie },
@@ -397,15 +426,44 @@ test("auction deductions require the regional PIN and update the branch-filtered
   assert.equal(created.status, 201);
   assert.deepEqual(deductionInsertValues, [1, "2026-06-03", "Biaya administrasi", "25000.00"]);
 
+  const invalidUpdate = await fetch(`${endpoint}/6`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json", Cookie: cookie },
+    body: JSON.stringify({
+      branchId: 1,
+      deductionDate: "2026-06-04",
+      description: "Biaya diperbarui",
+      amount: "0"
+    })
+  });
+  assert.equal(invalidUpdate.status, 400);
+
+  const updated = await fetch(`${endpoint}/6`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json", Cookie: cookie },
+    body: JSON.stringify({
+      branchId: 1,
+      deductionDate: "2026-06-04",
+      description: "Biaya administrasi diperbarui",
+      amount: "30000"
+    })
+  });
+  assert.equal(updated.status, 200);
+  assert.deepEqual(deductionUpdateValues, [
+    1, "2026-06-04", "Biaya administrasi diperbarui", "30000.00", 6
+  ]);
+
   const reportResponse = await fetch(
     `${origin}/api/reports/sold-assets?fromDate=2026-06-01&toDate=2026-06-30&branchId=1`,
     { headers: { Cookie: cookie } }
   );
   const report = await reportResponse.json();
+  assert.equal(report.deductions.find((deduction) => deduction.id === "6").description,
+    "Biaya administrasi diperbarui");
   assert.deepEqual(report.financial, {
     proceeds: "350000.00",
-    deductions_total: "45000.00",
-    ending_balance: "305000.00",
+    deductions_total: "50000.00",
+    ending_balance: "300000.00",
     categories: {
       not_deposited: {
         proceeds: "100000.00",
@@ -414,8 +472,8 @@ test("auction deductions require the regional PIN and update the branch-filtered
       },
       deposited_regional: {
         proceeds: "200000.00",
-        deductions: "45000.00",
-        ending_balance: "155000.00"
+        deductions: "50000.00",
+        ending_balance: "150000.00"
       },
       deposited_hq: {
         proceeds: "50000.00",

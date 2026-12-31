@@ -13,6 +13,8 @@ let insertedAssetSql;
 let salesQueryValues;
 let reportQueryValues;
 let deductionInsertValues;
+let deductionUpdateValues;
+let deductionDeleteValues;
 let saleInsertValues;
 const auctionDeductions = [{
   id: "8",
@@ -117,6 +119,27 @@ const pool = {
         branch_name: branches.find((branch) => branch.id === String(values[0])).name
       });
       return { rows: [deduction] };
+    }
+    if (sql.includes("UPDATE auction_deductions")) {
+      deductionUpdateValues = values;
+      const index = auctionDeductions.findIndex((deduction) => deduction.id === String(values[4]));
+      if (index < 0) return { rows: [], rowCount: 0 };
+      const updated = {
+        ...auctionDeductions[index],
+        branch_id: String(values[0]),
+        deduction_date: values[1],
+        description: values[2],
+        amount: values[3]
+      };
+      auctionDeductions[index] = updated;
+      return { rows: [updated], rowCount: 1 };
+    }
+    if (sql.includes("DELETE FROM auction_deductions")) {
+      deductionDeleteValues = values;
+      const index = auctionDeductions.findIndex((deduction) => deduction.id === String(values[0]));
+      if (index < 0) return { rows: [], rowCount: 0 };
+      auctionDeductions.splice(index, 1);
+      return { rows: [{ id: values[0] }], rowCount: 1 };
     }
     if (sql.includes("SELECT name FROM branches")) {
       const branch = branches.find((item) => item.id === String(values[0]));
@@ -305,7 +328,7 @@ test("sold-asset reports require the Regional 2 session and only query the Regio
   assert.doesNotMatch(document, /Manager Ops II/);
 });
 
-test("Regional 2 records auction deductions with an exit date and description", async () => {
+test("Regional 2 records, edits, and deletes auction deductions", async () => {
   await ready;
   const origin = `http://127.0.0.1:${server.address().port}`;
   const login = await fetch(`${origin}/api/auth`, {
@@ -326,6 +349,28 @@ test("Regional 2 records auction deductions with an exit date and description", 
   });
   assert.equal(response.status, 201);
   assert.deepEqual(deductionInsertValues, [1, "2026-06-03", "Biaya administrasi", "1250.50"]);
+
+  const updated = await fetch(`${origin}/api/auction-deductions/9`, {
+    method: "PUT",
+    headers: { Cookie: cookie, "Content-Type": "application/json" },
+    body: JSON.stringify({
+      branchId: 1,
+      deductionDate: "2026-06-04",
+      description: "Biaya administrasi revisi",
+      amount: "2500"
+    })
+  });
+  assert.equal(updated.status, 200);
+  assert.deepEqual(deductionUpdateValues, [
+    1, "2026-06-04", "Biaya administrasi revisi", "2500.00", 9
+  ]);
+
+  const deleted = await fetch(`${origin}/api/auction-deductions/9`, {
+    method: "DELETE",
+    headers: { Cookie: cookie }
+  });
+  assert.equal(deleted.status, 204);
+  assert.deepEqual(deductionDeleteValues, [9]);
 });
 
 test("Regional 2 sale transactions store their deposit category", async () => {

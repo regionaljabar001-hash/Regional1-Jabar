@@ -51,7 +51,7 @@ Tabel database dibuat saat server pertama kali berjalan. Daftar 17 cabang Region
 
 - Katalog publik dapat dilihat tanpa PIN dan tidak menyediakan transaksi online.
 - Semua endpoint pengelolaan internal memerlukan sesi PIN bersama yang berlaku selama 30 hari. PIN tidak membuat akun atau identitas per petugas.
-- Menu **Laporan Aset Terjual** memiliki laporan Regional 1 dan Regional 2 yang terpisah. Setiap laporan hanya membaca database regionalnya sendiri dan memerlukan PIN regional yang sesuai; tersedia filter tanggal/cabang, cetak, serta unduhan PDF, Excel, dan Word.
+- Menu **Laporan Aset Terjual** memiliki laporan Regional 1 dan Regional 2 yang terpisah. Setiap laporan hanya membaca database regionalnya sendiri dan memerlukan PIN regional yang sesuai; tersedia filter tanggal/cabang, cetak, serta unduhan PDF, Excel, dan Word. Catatan pengeluaran pada rincian laporan dapat diedit atau dihapus.
 - Menu **Pengeluaran** pada navigasi aplikasi internal membuka form pencatatan uang keluar berdasarkan cabang, tanggal, keterangan, dan jumlah.
 - Setiap transaksi penjualan memiliki kategori **belum disetor**, **disetor Regional**, atau **disetor kantor pusat**. Laporan memuat rincian aset terjual, uang masuk per transaksi dan kategori setoran, pengeluaran, serta saldo per kategori. Pengeluaran dicatat per cabang dengan tanggal keluar dan keterangan, lalu hanya mengurangi saldo setoran Regional.
 - Transaksi penjualan lama otomatis dianggap belum disetor setelah skema diperbarui. Data pengeluaran dan kategori setoran Regional 1/2 disimpan terpisah di database masing-masing.

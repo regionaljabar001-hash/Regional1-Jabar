@@ -287,16 +287,28 @@ h1 span { color: #176b50; }
 .report-quantity, .report-currency, .report-table tfoot th:last-child { text-align: right; white-space: nowrap; }
 .report-table tfoot th { background: #eaf5ef; color: #153f35; font-weight: 800; }
 .report-empty { color: #71807a; text-align: center; }
-.deduction-delete {
+.deduction-edit, .deduction-delete, .deduction-cancel {
   background: #fff;
-  border: 1px solid #d5aaa2;
   border-radius: 6px;
-  color: #9b4134;
   cursor: pointer;
   font: inherit;
   padding: 5px 9px;
 }
-.deduction-delete:disabled { cursor: wait; opacity: .6; }
+.deduction-edit {
+  border: 1px solid #b7d6c4;
+  color: #176b50;
+}
+.deduction-delete {
+  border: 1px solid #d5aaa2;
+  color: #9b4134;
+}
+.deduction-cancel {
+  border: 1px solid #ccd9d0;
+  color: #53665b;
+  min-height: 42px;
+}
+.deduction-edit:disabled, .deduction-delete:disabled,
+.deduction-cancel:disabled { cursor: wait; opacity: .6; }
 .deduction-entry-panel {
   background: #fff;
   border: 1px solid #dce8df;
@@ -319,7 +331,7 @@ h1 span { color: #176b50; }
 }
 .deduction-form input:focus, .deduction-form select:focus { border-color: #3c9b68; outline: 3px solid #e6f4eb; }
 .deduction-form .deduction-description { grid-column: span 2; }
-.deduction-form .report-submit { align-self: end; }
+.deduction-form-actions { align-items: end; display: flex; flex-wrap: wrap; gap: 8px; }
 .report-region-options { display: grid; gap: 16px; grid-template-columns: repeat(2, minmax(0, 1fr)); margin-top: 25px; }
 .report-region-choice {
   align-items: flex-start;

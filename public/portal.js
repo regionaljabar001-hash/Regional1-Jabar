@@ -30,6 +30,8 @@ const regions = {
 };
 let selectedRegion = null;
 let selectedFilters = new URLSearchParams();
+let editingDeductionId = null;
+let currentDeductions = [];
 
 function escapeHtml(value) {
   return String(value ?? "").replace(/[&<>"']/g, (character) => ({
@@ -61,6 +63,25 @@ function localDateValue() {
   const date = new Date();
   date.setMinutes(date.getMinutes() - date.getTimezoneOffset());
   return date.toISOString().slice(0, 10);
+}
+
+function setDeductionEditorMode(isEditing) {
+  document.querySelector("#deduction-entry-panel summary").textContent =
+    isEditing ? "Edit Pengeluaran Uang Keluar" : "Penginputan Uang Keluar";
+  document.querySelector("#auction-deduction-submit").textContent =
+    isEditing ? "Simpan perubahan" : "Simpan pengeluaran";
+  document.querySelector("#cancel-deduction-edit").hidden = !isEditing;
+}
+
+function cancelDeductionEdit(closePanel = true) {
+  editingDeductionId = null;
+  deductionForm.reset();
+  deductionForm.elements.branchId.value = reportForm.elements.branchId.value;
+  deductionForm.elements.deductionDate.value = localDateValue();
+  deductionMessage.textContent = "";
+  deductionMessage.classList.remove("success");
+  setDeductionEditorMode(false);
+  if (closePanel) document.querySelector("#deduction-entry-panel").open = false;
 }
 
 function showDashboard() {
@@ -95,6 +116,9 @@ async function selectReportRegion(regionKey, updateAddress = true) {
   reportResults.hidden = true;
   reportForm.reset();
   deductionForm.reset();
+  editingDeductionId = null;
+  document.querySelector("#deduction-entry-panel").open = false;
+  setDeductionEditorMode(false);
   deductionMessage.textContent = "";
   deductionForm.elements.deductionDate.value = localDateValue();
   reportMessage.textContent = "";
@@ -141,6 +165,7 @@ function renderReport(report) {
   const total = Number(report.totals.totalValue || 0);
   const financial = report.financial;
   const deductions = Array.isArray(report.deductions) ? report.deductions : [];
+  currentDeductions = deductions;
   const categories = financial.categories;
   document.querySelector("#report-region-name").textContent = report.region;
   document.querySelector("#report-period").textContent = report.period;
@@ -217,6 +242,8 @@ function renderReport(report) {
       <td>${escapeHtml(deduction.description)}</td>
       <td class="report-currency">${currencyFormat.format(Number(deduction.amount || 0))}</td>
       <td class="deduction-action">
+        <button type="button" class="deduction-edit" data-edit-deduction="${escapeHtml(deduction.id)}"
+          aria-label="Edit pengeluaran ${escapeHtml(deduction.description)}">Edit</button>
         <button type="button" class="deduction-delete" data-delete-deduction="${escapeHtml(deduction.id)}"
           aria-label="Hapus pengeluaran ${escapeHtml(deduction.description)}">Hapus</button>
       </td>
@@ -343,13 +370,17 @@ reportForm.addEventListener("submit", async (event) => {
 deductionForm.addEventListener("submit", async (event) => {
   event.preventDefault();
   if (!selectedRegion) return;
-  const submitButton = deductionForm.querySelector('button[type="submit"]');
+  const submitButton = document.querySelector("#auction-deduction-submit");
+  const isEditing = editingDeductionId !== null;
   submitButton.disabled = true;
   deductionMessage.textContent = "";
   try {
     const region = regions[selectedRegion];
-    const response = await fetch(`${region.apiBase}/auction-deductions`, {
-      method: "POST",
+    const url = `${region.apiBase}/auction-deductions${
+      isEditing ? `/${encodeURIComponent(editingDeductionId)}` : ""
+    }`;
+    const response = await fetch(url, {
+      method: isEditing ? "PUT" : "POST",
       headers: { "Content-Type": "application/json" },
       credentials: "same-origin",
       body: JSON.stringify({
@@ -360,12 +391,15 @@ deductionForm.addEventListener("submit", async (event) => {
       })
     });
     await responseData(response);
+    editingDeductionId = null;
+    setDeductionEditorMode(false);
     await reloadCurrentReport();
     deductionForm.elements.description.value = "";
     deductionForm.elements.amount.value = "";
     deductionForm.elements.deductionDate.value = localDateValue();
-    deductionMessage.textContent =
-      "Pengeluaran berhasil dicatat. Periksa filter periode dan cabang bila belum terlihat pada laporan.";
+    deductionMessage.textContent = isEditing
+      ? "Perubahan pengeluaran berhasil disimpan. Periksa filter laporan bila data tidak terlihat."
+      : "Pengeluaran berhasil dicatat. Periksa filter laporan bila data tidak terlihat.";
     deductionMessage.classList.add("success");
   } catch (error) {
     deductionMessage.textContent = error.message;
@@ -375,7 +409,37 @@ deductionForm.addEventListener("submit", async (event) => {
   }
 });
 
+document.querySelector("#cancel-deduction-edit").addEventListener("click", () => {
+  cancelDeductionEdit();
+});
+
 document.querySelector("#auction-deduction-rows").addEventListener("click", async (event) => {
+  const editButton = event.target.closest("[data-edit-deduction]");
+  if (editButton && selectedRegion) {
+    const deduction = currentDeductions.find(
+      (item) => String(item.id) === editButton.dataset.editDeduction
+    );
+    if (!deduction) {
+      deductionMessage.textContent = "Data pengeluaran tidak ditemukan pada laporan.";
+      deductionMessage.classList.remove("success");
+      return;
+    }
+    editingDeductionId = String(deduction.id);
+    deductionForm.elements.branchId.value = deduction.branch_id;
+    deductionForm.elements.deductionDate.value = String(deduction.deduction_date).slice(0, 10);
+    deductionForm.elements.description.value = deduction.description;
+    deductionForm.elements.amount.value = deduction.amount;
+    document.querySelector("#deduction-entry-panel").open = true;
+    setDeductionEditorMode(true);
+    deductionMessage.textContent = `Mengedit pengeluaran ${deduction.description}.`;
+    deductionMessage.classList.remove("success");
+    deductionForm.elements.description.focus();
+    document.querySelector("#deduction-entry-panel").scrollIntoView({
+      behavior: "smooth",
+      block: "center"
+    });
+    return;
+  }
   const button = event.target.closest("[data-delete-deduction]");
   if (!button || !selectedRegion) return;
   if (!window.confirm("Hapus catatan pengeluaran ini? Saldo akhir laporan akan dihitung ulang.")) return;
@@ -388,6 +452,7 @@ document.querySelector("#auction-deduction-rows").addEventListener("click", asyn
       { method: "DELETE", credentials: "same-origin" }
     );
     await responseData(response);
+    if (editingDeductionId === button.dataset.deleteDeduction) cancelDeductionEdit(false);
     await reloadCurrentReport();
     deductionMessage.textContent = "Catatan pengeluaran berhasil dihapus.";
     deductionMessage.classList.add("success");
