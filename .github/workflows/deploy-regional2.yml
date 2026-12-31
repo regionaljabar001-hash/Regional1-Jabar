@@ -22,6 +22,7 @@ jobs:
   test:
     name: Test Regional 02
     runs-on: ubuntu-latest
+    timeout-minutes: 15
 
     defaults:
       run:
@@ -49,14 +50,14 @@ jobs:
 
       - name: Validate Python Scripts
         run: |
-          set -euo pipefail
+          set -Eeuo pipefail
           python3 -m py_compile \
             regional2/deploy/nginx_route.py \
             regional2/deploy/test_nginx_route.py
 
       - name: Test Nginx Route Script
         run: |
-          set -euo pipefail
+          set -Eeuo pipefail
           python3 -m unittest discover \
             -s regional2/deploy \
             -p 'test_*.py' \
@@ -66,6 +67,7 @@ jobs:
     name: Deploy Regional 02 to VPS
     runs-on: ubuntu-latest
     needs: test
+    timeout-minutes: 25
     environment: production
 
     defaults:
@@ -81,45 +83,43 @@ jobs:
         uses: actions/checkout@v5
 
       # --------------------------------------------------
-      # 1. SETUP SSH
+      # 1. SETUP SSH PRIVATE KEY
       # --------------------------------------------------
 
       - name: Setup SSH Key
         env:
           VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY_2 }}
         run: |
-          set -euo pipefail
+          set -Eeuo pipefail
 
-          mkdir -p ~/.ssh
-          chmod 700 ~/.ssh
+          mkdir -p "$HOME/.ssh"
+          chmod 700 "$HOME/.ssh"
 
-          if [ -z "${VPS_SSH_KEY:-}" ]; then
-            echo "ERROR: VPS_SSH_KEY_2 belum diatur."
+          if [[ -z "${VPS_SSH_KEY:-}" ]]; then
+            echo "::error::Secret VPS_SSH_KEY_2 belum diatur."
             exit 1
           fi
 
-          printf '%s\n' "$VPS_SSH_KEY" > ~/.ssh/id_ed25519
-          chmod 600 ~/.ssh/id_ed25519
+          printf '%s\n' "$VPS_SSH_KEY" > "$HOME/.ssh/id_ed25519"
+          chmod 600 "$HOME/.ssh/id_ed25519"
 
           ACTUAL_KEY_FINGERPRINT="$(
-            ssh-keygen -lf ~/.ssh/id_ed25519.pub 2>/dev/null || {
-              ssh-keygen -y -f ~/.ssh/id_ed25519 \
-                | ssh-keygen -lf -
-            }
+            ssh-keygen -y -f "$HOME/.ssh/id_ed25519" \
+              | ssh-keygen -lf -
           )"
 
           echo "$ACTUAL_KEY_FINGERPRINT"
 
           if ! grep -Fq "$EXPECTED_SSH_KEY_FINGERPRINT" \
             <<< "$ACTUAL_KEY_FINGERPRINT"; then
-            echo "ERROR: SSH private key fingerprint tidak cocok."
+            echo "::error::Fingerprint private key tidak cocok."
             exit 1
           fi
 
           echo "SSH private key berhasil diverifikasi."
 
       # --------------------------------------------------
-      # 2. VERIFY VPS HOST
+      # 2. VERIFY VPS HOST FINGERPRINT
       # --------------------------------------------------
 
       - name: Verify VPS Host Fingerprint
@@ -127,7 +127,7 @@ jobs:
           VPS_HOST: ${{ secrets.VPS_HOST }}
           VPS_PORT: ${{ secrets.VPS_PORT }}
         run: |
-          set -euo pipefail
+          set -Eeuo pipefail
 
           : "${VPS_HOST:?VPS_HOST belum diatur}"
           VPS_PORT="${VPS_PORT:-22}"
@@ -136,16 +136,15 @@ jobs:
           echo "Host: $VPS_HOST"
           echo "Port: $VPS_PORT"
 
-          echo "===== DNS RESOLUTION ====="
-          getent ahosts "$VPS_HOST" || true
-
           HOST_KEYS="$(
-            ssh-keyscan -T 15 -p "$VPS_PORT" \
-              -t rsa "$VPS_HOST" 2>/dev/null
+            ssh-keyscan -T 15 \
+              -p "$VPS_PORT" \
+              -t rsa \
+              "$VPS_HOST" 2>/dev/null
           )"
 
-          if [ -z "$HOST_KEYS" ]; then
-            echo "ERROR: Tidak dapat mengambil RSA host key."
+          if [[ -z "$HOST_KEYS" ]]; then
+            echo "::error::Tidak dapat mengambil RSA host key."
             exit 1
           fi
 
@@ -158,16 +157,16 @@ jobs:
 
           if ! grep -Fq "$EXPECTED_HOST_FINGERPRINT" \
             <<< "$ACTUAL_HOST_FINGERPRINT"; then
-            echo "ERROR: Fingerprint host VPS tidak cocok."
+            echo "::error::Fingerprint VPS tidak cocok."
             echo "Expected: $EXPECTED_HOST_FINGERPRINT"
             echo "Actual: $ACTUAL_HOST_FINGERPRINT"
             exit 1
           fi
 
-          printf '%s\n' "$HOST_KEYS" > ~/.ssh/known_hosts
-          chmod 600 ~/.ssh/known_hosts
+          printf '%s\n' "$HOST_KEYS" > "$HOME/.ssh/known_hosts"
+          chmod 600 "$HOME/.ssh/known_hosts"
 
-          echo "Identitas host VPS berhasil diverifikasi."
+          echo "Identitas VPS berhasil diverifikasi."
 
       # --------------------------------------------------
       # 3. VERIFY SSH LOGIN
@@ -179,22 +178,20 @@ jobs:
           VPS_USER: ${{ secrets.VPS_USER }}
           VPS_PORT: ${{ secrets.VPS_PORT }}
         run: |
-          set -euo pipefail
+          set -Eeuo pipefail
 
           : "${VPS_HOST:?VPS_HOST belum diatur}"
           : "${VPS_USER:?VPS_USER belum diatur}"
           VPS_PORT="${VPS_PORT:-22}"
 
           SSH_OPTIONS=(
-            -i ~/.ssh/id_ed25519
+            -i "$HOME/.ssh/id_ed25519"
             -p "$VPS_PORT"
             -o IdentitiesOnly=yes
             -o BatchMode=yes
             -o StrictHostKeyChecking=yes
             -o ConnectTimeout=15
           )
-
-          echo "===== VERIFY SSH LOGIN ====="
 
           REMOTE_USER="$(
             ssh "${SSH_OPTIONS[@]}" \
@@ -203,8 +200,8 @@ jobs:
 
           echo "Remote user: $REMOTE_USER"
 
-          if [ "$REMOTE_USER" != "root" ]; then
-            echo "ERROR: VPS_USER harus root untuk provisioning."
+          if [[ "$REMOTE_USER" != "root" ]]; then
+            echo "::error::VPS_USER harus root."
             exit 1
           fi
 
@@ -220,13 +217,21 @@ jobs:
           VPS_USER: ${{ secrets.VPS_USER }}
           VPS_PORT: ${{ secrets.VPS_PORT }}
         run: |
-          set -euo pipefail
+          set -Eeuo pipefail
 
           VPS_PORT="${VPS_PORT:-22}"
 
           SSH_OPTIONS=(
-            -i ~/.ssh/id_ed25519
+            -i "$HOME/.ssh/id_ed25519"
             -p "$VPS_PORT"
+            -o IdentitiesOnly=yes
+            -o BatchMode=yes
+            -o StrictHostKeyChecking=yes
+          )
+
+          SCP_OPTIONS=(
+            -i "$HOME/.ssh/id_ed25519"
+            -P "$VPS_PORT"
             -o IdentitiesOnly=yes
             -o BatchMode=yes
             -o StrictHostKeyChecking=yes
@@ -234,18 +239,21 @@ jobs:
 
           ssh "${SSH_OPTIONS[@]}" \
             "$VPS_USER@$VPS_HOST" \
-            'mkdir -p /tmp/regional2-provision'
+            'mkdir -p /tmp/regional2-provision &&
+             rm -f /tmp/regional2-provision/provision-vps.sh'
 
-          scp -i ~/.ssh/id_ed25519 \
-            -P "$VPS_PORT" \
-            -o IdentitiesOnly=yes \
-            -o StrictHostKeyChecking=yes \
+          scp "${SCP_OPTIONS[@]}" \
             regional2/deploy/provision-vps.sh \
+            "$VPS_USER@$VPS_HOST:/tmp/provision-vps.sh"
+
+          scp "${SCP_OPTIONS[@]}" \
             regional2/deploy/nginx_route.py \
-            "$VPS_USER@$VPS_HOST:/tmp/regional2-provision/"
+            "$VPS_USER@$VPS_HOST:/tmp/regional2-provision/nginx_route.py"
+
+          echo "File provisioning berhasil diunggah."
 
       # --------------------------------------------------
-      # 5. PROVISION VPS
+      # 5. PROVISION REGIONAL 02
       # --------------------------------------------------
 
       - name: Provision Regional 02
@@ -256,26 +264,56 @@ jobs:
           VPS_DEPLOY_USER: ${{ secrets.VPS_DEPLOY_USER }}
           REGIONAL2_INTERNAL_PIN: ${{ secrets.REGIONAL2_INTERNAL_PIN }}
         run: |
-          set -euo pipefail
+          set -Eeuo pipefail
 
           : "${VPS_HOST:?VPS_HOST belum diatur}"
           : "${VPS_USER:?VPS_USER belum diatur}"
           : "${VPS_DEPLOY_USER:?VPS_DEPLOY_USER belum diatur}"
           : "${REGIONAL2_INTERNAL_PIN:?PIN belum diatur}"
 
+          if [[ ! "$REGIONAL2_INTERNAL_PIN" =~ ^[0-9]{6,32}$ ]]; then
+            echo "::error::Format PIN Regional 02 tidak valid."
+            exit 1
+          fi
+
           VPS_PORT="${VPS_PORT:-22}"
 
           ssh \
-            -i ~/.ssh/id_ed25519 \
+            -i "$HOME/.ssh/id_ed25519" \
             -p "$VPS_PORT" \
             -o IdentitiesOnly=yes \
             -o BatchMode=yes \
             -o StrictHostKeyChecking=yes \
             "$VPS_USER@$VPS_HOST" \
-            "SUDO_USER='$VPS_DEPLOY_USER' REGIONAL2_INTERNAL_PIN='$REGIONAL2_INTERNAL_PIN' R2_PROVISION_DIR='/tmp/regional2-provision' /bin/bash /tmp/regional2-provision/provision-vps.sh"
+            "SUDO_USER='$VPS_DEPLOY_USER' REGIONAL2_INTERNAL_PIN='$REGIONAL2_INTERNAL_PIN' R2_PROVISION_DIR='/tmp/regional2-provision' REGIONAL2_DOMAIN='cmsmaju.my.id' /bin/bash /tmp/provision-vps.sh"
+
+          echo "Provisioning Regional 02 selesai."
 
       # --------------------------------------------------
-      # 6. DIAGNOSTIC VPS PREREQUISITES
+      # 6. CLEANUP PROVISION SCRIPT
+      # --------------------------------------------------
+
+      - name: Cleanup Provision Script
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          VPS_PORT: ${{ secrets.VPS_PORT }}
+        run: |
+          set -Eeuo pipefail
+
+          VPS_PORT="${VPS_PORT:-22}"
+
+          ssh \
+            -i "$HOME/.ssh/id_ed25519" \
+            -p "$VPS_PORT" \
+            -o IdentitiesOnly=yes \
+            -o BatchMode=yes \
+            -o StrictHostKeyChecking=yes \
+            "$VPS_USER@$VPS_HOST" \
+            'rm -f /tmp/provision-vps.sh'
+
+      # --------------------------------------------------
+      # 7. CHECK VPS PREREQUISITES
       # --------------------------------------------------
 
       - name: Diagnose VPS Prerequisites
@@ -284,115 +322,146 @@ jobs:
           VPS_USER: ${{ secrets.VPS_USER }}
           VPS_PORT: ${{ secrets.VPS_PORT }}
         run: |
-          set -euo pipefail
+          set -Eeuo pipefail
 
           VPS_PORT="${VPS_PORT:-22}"
 
-          SSH_OPTIONS=(
-            -i ~/.ssh/id_ed25519
-            -p "$VPS_PORT"
-            -o IdentitiesOnly=yes
-            -o BatchMode=yes
-            -o StrictHostKeyChecking=yes
-            -o ConnectTimeout=15
-          )
-
-          ssh "${SSH_OPTIONS[@]}" \
+          ssh \
+            -i "$HOME/.ssh/id_ed25519" \
+            -p "$VPS_PORT" \
+            -o IdentitiesOnly=yes \
+            -o BatchMode=yes \
+            -o StrictHostKeyChecking=yes \
             "$VPS_USER@$VPS_HOST" 'bash -s' <<'REMOTE'
-          set -u
+          set -Eeuo pipefail
 
-          echo "===== SSH LOGIN ====="
+          echo "===== VPS IDENTITY ====="
           whoami
           hostname
-          id
-
-          check_file() {
-            if test -f "$1"; then
-              echo "OK: $1"
-            else
-              echo "MISSING: $1"
-              return 1
-            fi
-          }
-
-          check_command() {
-            if command -v "$1" >/dev/null 2>&1; then
-              echo "OK: $1 ($(command -v "$1"))"
-            else
-              echo "MISSING COMMAND: $1"
-              return 1
-            fi
-          }
 
           echo "===== REGIONAL 02 FILES ====="
-          check_file /etc/regional2-jabar.provisioned
-          check_file /etc/regional2-jabar.env
-          check_file /etc/systemd/system/regional2-jabar.service
+          test -f /etc/regional2-jabar.provisioned
+          test -f /etc/regional2-jabar.env
+          test -f /etc/systemd/system/regional2-jabar.service
+
+          echo "===== DATABASE ====="
+          sudo -u postgres psql \
+            -d regional2_jabar \
+            -v ON_ERROR_STOP=1 \
+            -c 'SELECT 1;' >/dev/null
 
           echo "===== DEPENDENCIES ====="
-          check_command node
-          check_command npm
-          check_command nginx
-          check_command psql
-
-          echo "===== NGINX CONFIGURATION ====="
-          nginx -t
+          command -v node
+          command -v npm
+          command -v nginx
+          command -v psql
 
           echo "===== SERVICES ====="
           systemctl is-active nginx
           systemctl is-active postgresql
 
-          echo "===== PREREQUISITES COMPLETE ====="
+          echo "===== NGINX ====="
+          nginx -t
+
+          echo "===== REGIONAL 01 PRESERVATION ====="
+          systemctl is-active regional1-jabar.service
+
+          echo "VPS prerequisites berhasil diverifikasi."
           REMOTE
 
       # --------------------------------------------------
-      # 7. PACKAGE APPLICATION
+      # 8. PACKAGE APPLICATION
       # --------------------------------------------------
 
       - name: Package Regional 02
         run: |
-          set -euo pipefail
+          set -Eeuo pipefail
 
-          RELEASE_ID="${GITHUB_SHA}"
+          RELEASE_ID="$GITHUB_SHA"
+          PACKAGE_DIR="$RUNNER_TEMP/regional2-package"
+          ARCHIVE_PATH="$RUNNER_TEMP/regional2-${GITHUB_SHA}.tar.gz"
+
+          echo "===== PREPARE PACKAGE ====="
+
+          rm -rf "$PACKAGE_DIR"
+          mkdir -p "$PACKAGE_DIR/shared"
+
+          cp -a regional2/. "$PACKAGE_DIR/"
+          cp -a shared/. "$PACKAGE_DIR/shared/"
+
+          rm -rf "$PACKAGE_DIR/node_modules"
+          rm -rf "$PACKAGE_DIR/uploads"
+          rm -f "$PACKAGE_DIR/.env"
+
+          echo "===== CREATE ARCHIVE ====="
 
           tar \
             --exclude='node_modules' \
-            --exclude='.env' \
             --exclude='.git' \
-            --exclude='uploads' \
+            --exclude='.env' \
             --exclude='*.log' \
-            -czf "/tmp/regional2-${RELEASE_ID}.tar.gz" \
-            -C regional2 .
+            --exclude='uploads' \
+            -czf "$ARCHIVE_PATH" \
+            -C "$PACKAGE_DIR" .
+
+          if [[ ! -s "$ARCHIVE_PATH" ]]; then
+            echo "::error::Arsip Regional 02 gagal dibuat."
+            exit 1
+          fi
 
           echo "RELEASE_ID=$RELEASE_ID" >> "$GITHUB_ENV"
+          echo "RELEASE_ARCHIVE=$ARCHIVE_PATH" >> "$GITHUB_ENV"
 
-          ls -lh "/tmp/regional2-${RELEASE_ID}.tar.gz"
+          echo "===== ARCHIVE READY ====="
+          ls -lh "$ARCHIVE_PATH"
 
       # --------------------------------------------------
-      # 8. UPLOAD RELEASE
+      # 9. UPLOAD RELEASE
       # --------------------------------------------------
 
-      - name: Upload Release to VPS
+      - name: Upload Regional 02 Release
         env:
           VPS_HOST: ${{ secrets.VPS_HOST }}
           VPS_USER: ${{ secrets.VPS_USER }}
           VPS_PORT: ${{ secrets.VPS_PORT }}
         run: |
-          set -euo pipefail
+          set -Eeuo pipefail
 
           VPS_PORT="${VPS_PORT:-22}"
 
+          : "${RELEASE_ARCHIVE:?Path arsip tidak tersedia}"
+          : "${RELEASE_ID:?Release ID tidak tersedia}"
+
+          echo "===== CHECK LOCAL ARCHIVE ====="
+          echo "$RELEASE_ARCHIVE"
+
+          if [[ ! -s "$RELEASE_ARCHIVE" ]]; then
+            echo "::error::File arsip lokal tidak ditemukan."
+            exit 1
+          fi
+
+          ssh \
+            -i "$HOME/.ssh/id_ed25519" \
+            -p "$VPS_PORT" \
+            -o IdentitiesOnly=yes \
+            -o BatchMode=yes \
+            -o StrictHostKeyChecking=yes \
+            "$VPS_USER@$VPS_HOST" \
+            'mkdir -p /opt/regional2-jabar/releases'
+
           scp \
-            -i ~/.ssh/id_ed25519 \
+            -i "$HOME/.ssh/id_ed25519" \
             -P "$VPS_PORT" \
             -o IdentitiesOnly=yes \
             -o BatchMode=yes \
             -o StrictHostKeyChecking=yes \
-            "/tmp/regional2-${RELEASE_ID}.tar.gz" \
+            "$RELEASE_ARCHIVE" \
             "$VPS_USER@$VPS_HOST:/tmp/regional2-${RELEASE_ID}.tar.gz"
 
+          echo "Arsip berhasil diunggah."
+
       # --------------------------------------------------
-      # 9. ACTIVATE RELEASE WITH ROLLBACK
+      # 10. ACTIVATE RELEASE WITH ROLLBACK
       # --------------------------------------------------
 
       - name: Activate Regional 02 Release
@@ -403,19 +472,19 @@ jobs:
           VPS_DEPLOY_USER: ${{ secrets.VPS_DEPLOY_USER }}
           RELEASE_ID: ${{ github.sha }}
         run: |
-          set -euo pipefail
+          set -Eeuo pipefail
 
           VPS_PORT="${VPS_PORT:-22}"
 
           ssh \
-            -i ~/.ssh/id_ed25519 \
+            -i "$HOME/.ssh/id_ed25519" \
             -p "$VPS_PORT" \
             -o IdentitiesOnly=yes \
             -o BatchMode=yes \
             -o StrictHostKeyChecking=yes \
             "$VPS_USER@$VPS_HOST" \
             "RELEASE_ID='$RELEASE_ID' DEPLOY_USER='$VPS_DEPLOY_USER' bash -s" <<'REMOTE'
-          set -euo pipefail
+          set -Eeuo pipefail
 
           BASE="/opt/regional2-jabar"
           RELEASE_DIR="$BASE/releases/$RELEASE_ID"
@@ -423,41 +492,55 @@ jobs:
           CURRENT="$BASE/app"
           TEMP_LINK="$BASE/app-new"
 
-          echo "===== PREPARE RELEASE ====="
+          echo "===== CHECK DEPLOYMENT PREREQUISITES ====="
 
           test -f /etc/regional2-jabar.env
           test -f /etc/systemd/system/regional2-jabar.service
-          test -f "$ARCHIVE"
+          test -s "$ARCHIVE"
 
           id "$DEPLOY_USER" >/dev/null
 
           DEPLOY_GROUP="$(id -gn "$DEPLOY_USER")"
 
-          mkdir -p "$BASE/releases" "$BASE/backups"
+          mkdir -p "$BASE/releases" "$BASE/backups" "$BASE/uploads"
+
+          chown "$DEPLOY_USER:$DEPLOY_GROUP" \
+            "$BASE" \
+            "$BASE/releases" \
+            "$BASE/backups" \
+            "$BASE/uploads"
+
+          echo "===== EXTRACT RELEASE ====="
+
+          rm -rf "$RELEASE_DIR"
           mkdir -p "$RELEASE_DIR"
 
           tar -xzf "$ARCHIVE" -C "$RELEASE_DIR"
 
-          echo "===== INSTALL PRODUCTION DEPENDENCIES ====="
+          test -f "$RELEASE_DIR/server/index.js"
+          test -f "$RELEASE_DIR/package.json"
+          test -d "$RELEASE_DIR/shared"
 
           chown -R "$DEPLOY_USER:$DEPLOY_GROUP" "$RELEASE_DIR"
 
-          sudo -u "$DEPLOY_USER" \
+          echo "===== INSTALL PRODUCTION DEPENDENCIES ====="
+
+          sudo -u "$DEPLOY_USER" -H \
             bash -lc "cd '$RELEASE_DIR' && npm ci --omit=dev"
 
-          echo "===== BACKUP CURRENT RELEASE ====="
+          echo "===== FIND PREVIOUS RELEASE ====="
 
           PREVIOUS_RELEASE=""
 
-          if [ -L "$CURRENT" ]; then
+          if [[ -L "$CURRENT" ]]; then
             PREVIOUS_RELEASE="$(readlink -f "$CURRENT" || true)"
           fi
 
-          if [ -n "$PREVIOUS_RELEASE" ] && [ -d "$PREVIOUS_RELEASE" ]; then
+          if [[ -n "$PREVIOUS_RELEASE" && -d "$PREVIOUS_RELEASE" ]]; then
             echo "Previous release: $PREVIOUS_RELEASE"
           else
             PREVIOUS_RELEASE=""
-            echo "No previous release."
+            echo "Belum ada release sebelumnya."
           fi
 
           echo "===== ACTIVATE NEW RELEASE ====="
@@ -466,53 +549,72 @@ jobs:
           ln -s "$RELEASE_DIR" "$TEMP_LINK"
           mv -Tf "$TEMP_LINK" "$CURRENT"
 
-          echo "===== RESTART SERVICE ====="
+          echo "===== RESTART REGIONAL 02 ====="
 
-          if ! systemctl restart regional2-jabar.service; then
-            echo "ERROR: Restart gagal. Memulai rollback."
+          rollback_release() {
+            echo "Deployment gagal. Menjalankan rollback."
 
-            if [ -n "$PREVIOUS_RELEASE" ]; then
+            if [[ -n "$PREVIOUS_RELEASE" && -d "$PREVIOUS_RELEASE" ]]; then
               ln -sfn "$PREVIOUS_RELEASE" "$TEMP_LINK"
               mv -Tf "$TEMP_LINK" "$CURRENT"
               systemctl restart regional2-jabar.service || true
             fi
 
-            journalctl -u regional2-jabar.service -n 100 --no-pager || true
+            journalctl \
+              -u regional2-jabar.service \
+              -n 100 \
+              --no-pager || true
+          }
+
+          if ! systemctl restart regional2-jabar.service; then
+            rollback_release
             exit 1
           fi
 
           sleep 5
 
           if ! systemctl is-active --quiet regional2-jabar.service; then
-            echo "ERROR: Service tidak aktif. Memulai rollback."
-
-            if [ -n "$PREVIOUS_RELEASE" ]; then
-              ln -sfn "$PREVIOUS_RELEASE" "$TEMP_LINK"
-              mv -Tf "$TEMP_LINK" "$CURRENT"
-              systemctl restart regional2-jabar.service || true
-            fi
-
-            journalctl -u regional2-jabar.service -n 100 --no-pager || true
+            rollback_release
             exit 1
           fi
 
+          echo "===== LOCAL HEALTH CHECK ====="
+
+          if ! curl \
+            --fail \
+            --silent \
+            --show-error \
+            --max-time 10 \
+            http://127.0.0.1:3011/api/auth/status >/dev/null; then
+            rollback_release
+            exit 1
+          fi
+
+          echo "===== NGINX VALIDATION ====="
+          nginx -t
+
           echo "===== DEPLOYMENT SUCCESS ====="
+
           systemctl status regional2-jabar.service --no-pager
 
           echo "===== CLEAN OLD RELEASES ====="
 
-          find "$BASE/releases" \
-            -mindepth 1 \
-            -maxdepth 1 \
-            -type d \
-            ! -path "$RELEASE_DIR" \
-            -printf '%T@ %p\n' \
-            | sort -rn \
-            | tail -n +5 \
-            | cut -d' ' -f2- \
-            | while IFS= read -r OLD_RELEASE; do
-                [ -n "$OLD_RELEASE" ] && rm -rf -- "$OLD_RELEASE"
-              done
+          mapfile -t OLD_RELEASES < <(
+            find "$BASE/releases" \
+              -mindepth 1 \
+              -maxdepth 1 \
+              -type d \
+              -printf '%T@ %p\n' |
+              sort -rn |
+              awk 'NR > 4 { sub(/^[^ ]+ /, ""); print }'
+          )
+
+          for OLD_RELEASE in "${OLD_RELEASES[@]}"; do
+            if [[ "$OLD_RELEASE" != "$RELEASE_DIR" ]]; then
+              echo "Removing old release: $OLD_RELEASE"
+              rm -rf -- "$OLD_RELEASE"
+            fi
+          done
 
           rm -f "$ARCHIVE"
 
@@ -520,7 +622,7 @@ jobs:
           REMOTE
 
       # --------------------------------------------------
-      # 10. FINAL VERIFICATION
+      # 11. FINAL VERIFICATION
       # --------------------------------------------------
 
       - name: Final Deployment Verification
@@ -529,34 +631,50 @@ jobs:
           VPS_USER: ${{ secrets.VPS_USER }}
           VPS_PORT: ${{ secrets.VPS_PORT }}
         run: |
-          set -euo pipefail
+          set -Eeuo pipefail
 
           VPS_PORT="${VPS_PORT:-22}"
 
           ssh \
-            -i ~/.ssh/id_ed25519 \
+            -i "$HOME/.ssh/id_ed25519" \
             -p "$VPS_PORT" \
             -o IdentitiesOnly=yes \
             -o BatchMode=yes \
             -o StrictHostKeyChecking=yes \
             "$VPS_USER@$VPS_HOST" 'bash -s' <<'REMOTE'
-          set -euo pipefail
+          set -Eeuo pipefail
 
-          echo "===== SERVICE STATUS ====="
+          echo "===== REGIONAL 02 SERVICE ====="
           systemctl is-active regional2-jabar.service
 
-          echo "===== NGINX STATUS ====="
-          systemctl is-active nginx
-
-          echo "===== RELEASE ====="
+          echo "===== REGIONAL 02 RELEASE ====="
           readlink -f /opt/regional2-jabar/app
 
-          echo "===== PORT 3011 ====="
-          ss -lntp | grep ':3011' || true
+          echo "===== INTERNAL HEALTH CHECK ====="
+          curl --fail --silent --show-error \
+            http://127.0.0.1:3011/api/auth/status
 
-          echo "===== RECENT LOGS ====="
-          journalctl -u regional2-jabar.service \
-            -n 30 --no-pager
+          echo
+          echo "===== HTTPS ROUTE CHECK ====="
+          curl --fail --silent --show-error \
+            --resolve cmsmaju.my.id:443:127.0.0.1 \
+            https://cmsmaju.my.id/regional2/api/auth/status
 
-          echo "===== FINAL VERIFICATION SUCCESS ====="
+          echo
+          echo "===== NGINX ====="
+          nginx -t
+
+          echo "===== POSTGRESQL ====="
+          systemctl is-active postgresql
+
+          echo "===== REGIONAL 01 PRESERVATION ====="
+          systemctl is-active regional1-jabar.service
+
+          echo "===== REGIONAL 02 LOGS ====="
+          journalctl \
+            -u regional2-jabar.service \
+            -n 30 \
+            --no-pager
+
+          echo "===== DEPLOYMENT VERIFICATION SUCCESS ====="
           REMOTE
