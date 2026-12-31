@@ -12,6 +12,16 @@ let insertedAssetValues;
 let insertedAssetSql;
 let salesQueryValues;
 let reportQueryValues;
+let deductionInsertValues;
+let saleInsertValues;
+const auctionDeductions = [{
+  id: "8",
+  branch_id: "1",
+  branch_name: "Kantor Cabang Bekasi",
+  deduction_date: "2026-06-02",
+  description: "Biaya pengiriman",
+  amount: "3000.00"
+}];
 const reportRows = [{
   branch_name: "Kantor Cabang Bekasi",
   asset_name: "Laptop",
@@ -24,6 +34,10 @@ const reportTotals = {
   transaction_count: 1,
   total_quantity: 2,
   total_value: "30000.00",
+  actual_sale_total: "32000.00",
+  not_deposited_total: "12000.00",
+  deposited_regional_total: "15000.00",
+  deposited_hq_total: "5000.00",
   last_updated_at: "2026-06-02T09:00:00.000Z"
 };
 const pool = {
@@ -36,6 +50,28 @@ const pool = {
           { row_type: "total", quantity_sold: reportTotals.total_quantity, ...reportTotals }
         ]
       };
+    }
+    if (sql.includes("FROM auction_deductions d")) {
+      return { rows: auctionDeductions.map((deduction) => ({ ...deduction })) };
+    }
+    if (sql.includes("SELECT id FROM branches WHERE id")) {
+      const branch = branches.find((item) => item.id === String(values[0]));
+      return { rows: branch ? [branch] : [], rowCount: branch ? 1 : 0 };
+    }
+    if (sql.includes("INSERT INTO auction_deductions")) {
+      deductionInsertValues = values;
+      const deduction = {
+        id: "9",
+        branch_id: values[0],
+        deduction_date: values[1],
+        description: values[2],
+        amount: values[3]
+      };
+      auctionDeductions.push({
+        ...deduction,
+        branch_name: branches.find((branch) => branch.id === String(values[0])).name
+      });
+      return { rows: [deduction] };
     }
     if (sql.includes("SELECT name FROM branches")) {
       const branch = branches.find((item) => item.id === String(values[0]));
@@ -53,6 +89,34 @@ const pool = {
       return { rows: [{ code: "AST-000001", photo_url: values[3] }] };
     }
     throw new Error(`Unexpected query in test: ${sql}`);
+  },
+  async connect() {
+    return {
+      async query(sql, values) {
+        if (sql === "BEGIN" || sql === "COMMIT" || sql === "ROLLBACK") return { rows: [] };
+        if (sql.includes("SELECT id, quantity_initial FROM assets")) {
+          return { rows: [{ id: 1, quantity_initial: 10 }], rowCount: 1 };
+        }
+        if (sql.includes("SELECT COALESCE(SUM(quantity_listed), 0)::int AS quantity FROM auction_entries")) {
+          return { rows: [{ quantity: 0 }] };
+        }
+        if (sql.includes("SELECT id, quantity_listed FROM auction_entries")) {
+          return { rows: [{ id: 1, quantity_listed: 10 }], rowCount: 1 };
+        }
+        if (sql.includes("SELECT COALESCE(SUM(quantity_sold), 0)::int AS quantity FROM sales")) {
+          return { rows: [{ quantity: 0 }] };
+        }
+        if (sql.includes("INSERT INTO sales")) {
+          saleInsertValues = values;
+          return { rows: [{ id: 7, deposit_status: values[4] }], rowCount: 1 };
+        }
+        if (sql.includes("INSERT INTO auction_entries")) {
+          return { rows: [{ id: 44 }], rowCount: 1 };
+        }
+        throw new Error(`Unexpected transaction query in test: ${sql}`);
+      },
+      release() {}
+    };
   }
 };
 
@@ -153,6 +217,29 @@ test("sold-asset reports require the Regional 2 session and only query the Regio
   assert.equal(data.region, "Regional 2");
   assert.equal(data.branchLabel, "Kantor Cabang Bekasi");
   assert.deepEqual(data.totals, { transactionCount: 1, totalQuantity: 2, totalValue: "30000.00" });
+  assert.deepEqual(data.financial, {
+    proceeds: "32000.00",
+    deductions_total: "3000.00",
+    ending_balance: "29000.00",
+    categories: {
+      not_deposited: {
+        proceeds: "12000.00",
+        deductions: "0.00",
+        ending_balance: "12000.00"
+      },
+      deposited_regional: {
+        proceeds: "15000.00",
+        deductions: "3000.00",
+        ending_balance: "12000.00"
+      },
+      deposited_hq: {
+        proceeds: "5000.00",
+        deductions: "0.00",
+        ending_balance: "5000.00"
+      }
+    }
+  });
+  assert.equal(data.deductions[0].description, "Biaya pengiriman");
   assert.equal(data.rows[0].sold_date, "2026-06-02");
   assert.equal(data.rows[0].quantity_sold, 2);
 
@@ -167,6 +254,83 @@ test("sold-asset reports require the Regional 2 session and only query the Regio
   assert.doesNotMatch(document, /Manager Ops II/);
 });
 
+test("Regional 2 records auction deductions with an exit date and description", async () => {
+  await ready;
+  const origin = `http://127.0.0.1:${server.address().port}`;
+  const login = await fetch(`${origin}/api/auth`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ pin: "regional-pin-123" })
+  });
+  const cookie = login.headers.get("set-cookie").split(";")[0];
+  const response = await fetch(`${origin}/api/auction-deductions`, {
+    method: "POST",
+    headers: { Cookie: cookie, "Content-Type": "application/json" },
+    body: JSON.stringify({
+      branchId: 1,
+      deductionDate: "2026-06-03",
+      description: "Biaya administrasi",
+      amount: "1250.50"
+    })
+  });
+  assert.equal(response.status, 201);
+  assert.deepEqual(deductionInsertValues, [1, "2026-06-03", "Biaya administrasi", "1250.50"]);
+});
+
+test("Regional 2 sale transactions store their deposit category", async () => {
+  await ready;
+  const origin = `http://127.0.0.1:${server.address().port}`;
+  const login = await fetch(`${origin}/api/auth`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ pin: "regional-pin-123" })
+  });
+  const cookie = login.headers.get("set-cookie").split(";")[0];
+  const response = await fetch(`${origin}/api/sales`, {
+    method: "POST",
+    headers: { Cookie: cookie, "Content-Type": "application/json" },
+    body: JSON.stringify({
+      auctionEntryId: 1,
+      quantitySold: 1,
+      unitPrice: "1000",
+      totalPrice: "1000",
+      saleDate: "2026-06-03",
+      depositStatus: "deposited_regional"
+    })
+  });
+  assert.equal(response.status, 201);
+  assert.deepEqual(saleInsertValues, [1, 1, "1000.00", "1000.00", "deposited_regional", "2026-06-03", ""]);
+});
+
+test("Regional 2 auction input stores the selected deposit category", async () => {
+  await ready;
+  const origin = `http://127.0.0.1:${server.address().port}`;
+  const login = await fetch(`${origin}/api/auth`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ pin: "regional-pin-123" })
+  });
+  const cookie = login.headers.get("set-cookie").split(";")[0];
+  const response = await fetch(`${origin}/api/auctions`, {
+    method: "POST",
+    headers: { Cookie: cookie, "Content-Type": "application/json" },
+    body: JSON.stringify({
+      assetId: 1,
+      quantityListed: 1,
+      unitPrice: "700",
+      totalPrice: "700",
+      auctionDate: "2026-06-03",
+      quantitySold: 1,
+      saleUnitPrice: "500",
+      saleTotalPrice: "500",
+      saleDate: "2026-06-03",
+      depositStatus: "deposited_regional"
+    })
+  });
+  assert.equal(response.status, 201);
+  assert.deepEqual(saleInsertValues, [44, 1, "500.00", "500.00", "deposited_regional", "2026-06-03", ""]);
+});
+
 test("each menu item is a navigable link", async () => {
   await ready;
   const origin = `http://127.0.0.1:${server.address().port}`;
@@ -178,6 +342,9 @@ test("each menu item is a navigable link", async () => {
   assert.match(html, /src="asset-csv\.js"/);
   assert.match(html, /src="app\.js"/);
   assert.match(html, /id="stock-stack"/);
+  assert.match(html, /name="depositStatus"/);
+  assert.match(html, /value="deposited_regional">Uang disetor Regional/);
+  assert.match(html, /value="deposited_hq">Uang disetor kantor pusat/);
   assert.doesNotMatch(html, /simulator|sim-initial|simulation-results/i);
   const assetPage = html.match(/<section class="page" data-page="assets" hidden>([\s\S]*?)<\/section>/)?.[1];
   const inventoryPage = html.match(/<section class="page" data-page="inventory-list" hidden>([\s\S]*?)<\/section>/)?.[1];

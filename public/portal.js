@@ -5,6 +5,8 @@ const reportDetail = document.querySelector("#report-detail-view");
 const reportForm = document.querySelector("#sold-assets-report-form");
 const reportMessage = document.querySelector("#sold-assets-report-message");
 const reportResults = document.querySelector("#sold-assets-report-results");
+const deductionForm = document.querySelector("#auction-deduction-form");
+const deductionMessage = document.querySelector("#auction-deduction-message");
 const numberFormat = new Intl.NumberFormat("id-ID");
 const currencyFormat = new Intl.NumberFormat("id-ID", {
   style: "currency",
@@ -50,6 +52,12 @@ function formatTimestamp(value) {
     });
 }
 
+function localDateValue() {
+  const date = new Date();
+  date.setMinutes(date.getMinutes() - date.getTimezoneOffset());
+  return date.toISOString().slice(0, 10);
+}
+
 function showDashboard() {
   portalDashboard.hidden = false;
   reportView.hidden = true;
@@ -81,6 +89,9 @@ async function selectReportRegion(regionKey, updateAddress = true) {
   reportDetail.hidden = false;
   reportResults.hidden = true;
   reportForm.reset();
+  deductionForm.reset();
+  deductionMessage.textContent = "";
+  deductionForm.elements.deductionDate.value = localDateValue();
   reportMessage.textContent = "";
   reportMessage.classList.remove("success");
   document.querySelector("#report-detail-title").textContent = region.title;
@@ -88,7 +99,9 @@ async function selectReportRegion(regionKey, updateAddress = true) {
   if (updateAddress) history.replaceState(null, "", `#laporan-${regionKey}`);
 
   const branchSelect = reportForm.elements.branchId;
+  const deductionBranchSelect = deductionForm.elements.branchId;
   branchSelect.innerHTML = '<option value="">Semua cabang</option>';
+  deductionBranchSelect.innerHTML = '<option value="">Pilih cabang</option>';
   try {
     const response = await fetch(`${region.apiBase}/public/branches`, {
       credentials: "same-origin",
@@ -96,9 +109,11 @@ async function selectReportRegion(regionKey, updateAddress = true) {
     });
     const branches = await responseData(response);
     if (!Array.isArray(branches)) throw new Error("Daftar cabang tidak valid.");
-    branchSelect.innerHTML += branches.map((branch) =>
+    const branchOptions = branches.map((branch) =>
       `<option value="${escapeHtml(branch.id)}">${escapeHtml(branch.name)}</option>`
     ).join("");
+    branchSelect.innerHTML += branchOptions;
+    deductionBranchSelect.innerHTML += branchOptions;
   } catch (error) {
     reportMessage.textContent = `Daftar cabang tidak dapat dimuat: ${error.message}`;
   }
@@ -119,6 +134,9 @@ function renderReport(report) {
   const count = Number(report.totals.transactionCount || 0);
   const quantity = Number(report.totals.totalQuantity || 0);
   const total = Number(report.totals.totalValue || 0);
+  const financial = report.financial;
+  const deductions = Array.isArray(report.deductions) ? report.deductions : [];
+  const categories = financial.categories;
   document.querySelector("#report-region-name").textContent = report.region;
   document.querySelector("#report-period").textContent = report.period;
   document.querySelector("#report-branch-name").textContent = report.branchLabel;
@@ -126,6 +144,35 @@ function renderReport(report) {
   document.querySelector("#report-total-quantity").textContent = numberFormat.format(quantity);
   document.querySelector("#report-sales-total").textContent = currencyFormat.format(total);
   document.querySelector("#report-total-value").textContent = currencyFormat.format(total);
+  document.querySelector("#report-financial-proceeds").textContent =
+    currencyFormat.format(Number(financial.proceeds || 0));
+  document.querySelector("#report-deductions-total").textContent =
+    currencyFormat.format(Number(financial.deductions_total || 0));
+  document.querySelector("#report-deductions-table-total").textContent =
+    currencyFormat.format(Number(financial.deductions_total || 0));
+  document.querySelector("#report-ending-balance").textContent =
+    currencyFormat.format(Number(financial.ending_balance || 0));
+  document.querySelector("#not-deposited-proceeds").textContent =
+    currencyFormat.format(Number(categories.not_deposited.proceeds || 0));
+  document.querySelector("#not-deposited-balance").textContent =
+    currencyFormat.format(Number(categories.not_deposited.ending_balance || 0));
+  document.querySelector("#regional-deposited-proceeds").textContent =
+    currencyFormat.format(Number(categories.deposited_regional.proceeds || 0));
+  document.querySelector("#regional-deposited-expenses").textContent =
+    currencyFormat.format(Number(categories.deposited_regional.deductions || 0));
+  document.querySelector("#regional-deposited-balance").textContent =
+    currencyFormat.format(Number(categories.deposited_regional.ending_balance || 0));
+  document.querySelector("#hq-deposited-proceeds").textContent =
+    currencyFormat.format(Number(categories.deposited_hq.proceeds || 0));
+  document.querySelector("#hq-deposited-balance").textContent =
+    currencyFormat.format(Number(categories.deposited_hq.ending_balance || 0));
+  document.querySelector("#deposit-total-proceeds").textContent =
+    currencyFormat.format(Number(financial.proceeds || 0));
+  document.querySelector("#deposit-total-expenses").textContent =
+    currencyFormat.format(Number(financial.deductions_total || 0));
+  document.querySelector("#deposit-total-balance").textContent =
+    currencyFormat.format(Number(financial.ending_balance || 0));
+  deductionForm.elements.branchId.value = reportForm.elements.branchId.value;
   document.querySelector("#report-updated-at").textContent = formatTimestamp(report.lastUpdatedAt);
   document.querySelector("#sold-assets-report-rows").innerHTML = report.rows.length
     ? report.rows.map((row, index) => `
@@ -138,6 +185,20 @@ function renderReport(report) {
         <td class="report-currency">${currencyFormat.format(Number(row.sold_value || 0))}</td>
       </tr>`).join("")
     : '<tr><td class="report-empty" colspan="6">Data transaksi belum tersedia untuk filter yang dipilih.</td></tr>';
+  document.querySelector("#auction-deduction-rows").innerHTML = deductions.length
+    ? deductions.map((deduction, index) => `
+    <tr>
+      <td>${numberFormat.format(index + 1)}</td>
+      <td>${escapeHtml(deduction.branch_name)}</td>
+      <td>${escapeHtml(formatDate(deduction.deduction_date))}</td>
+      <td>${escapeHtml(deduction.description)}</td>
+      <td class="report-currency">${currencyFormat.format(Number(deduction.amount || 0))}</td>
+      <td class="deduction-action">
+        <button type="button" class="deduction-delete" data-delete-deduction="${escapeHtml(deduction.id)}"
+          aria-label="Hapus pengeluaran ${escapeHtml(deduction.description)}">Hapus</button>
+      </td>
+    </tr>`).join("")
+    : '<tr><td class="report-empty" colspan="6">Belum ada pengeluaran untuk filter yang dipilih.</td></tr>';
   const signatures = (selectedRegion === "regional1"
     ? [
       ["Tri Setya Y", "Supervisor Admin"],
@@ -160,6 +221,20 @@ function renderReport(report) {
         <span>${escapeHtml(role)}</span>
       </div>`).join("");
   reportResults.hidden = false;
+}
+
+async function reloadCurrentReport() {
+  const region = regions[selectedRegion];
+  const query = selectedFilters.toString();
+  const response = await fetch(
+    `${region.apiBase}/reports/sold-assets${query ? `?${query}` : ""}`,
+    { credentials: "same-origin", cache: "no-store" }
+  );
+  const report = await responseData(response);
+  if (!Array.isArray(report.rows) || !report.totals || !report.financial) {
+    throw new Error("Format laporan keuangan tidak valid.");
+  }
+  renderReport(report);
 }
 
 document.querySelector("#open-sold-assets-menu").addEventListener("click", (event) => {
@@ -238,6 +313,65 @@ reportForm.addEventListener("submit", async (event) => {
   } finally {
     reportForm.elements.pin.value = "";
     submitButton.disabled = false;
+  }
+});
+
+deductionForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  if (!selectedRegion) return;
+  const submitButton = deductionForm.querySelector('button[type="submit"]');
+  submitButton.disabled = true;
+  deductionMessage.textContent = "";
+  try {
+    const region = regions[selectedRegion];
+    const response = await fetch(`${region.apiBase}/auction-deductions`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      credentials: "same-origin",
+      body: JSON.stringify({
+        branchId: deductionForm.elements.branchId.value,
+        deductionDate: deductionForm.elements.deductionDate.value,
+        description: deductionForm.elements.description.value,
+        amount: deductionForm.elements.amount.value
+      })
+    });
+    await responseData(response);
+    await reloadCurrentReport();
+    deductionForm.elements.description.value = "";
+    deductionForm.elements.amount.value = "";
+    deductionForm.elements.deductionDate.value = localDateValue();
+    deductionMessage.textContent =
+      "Pengeluaran berhasil dicatat. Periksa filter periode dan cabang bila belum terlihat pada laporan.";
+    deductionMessage.classList.add("success");
+  } catch (error) {
+    deductionMessage.textContent = error.message;
+    deductionMessage.classList.remove("success");
+  } finally {
+    submitButton.disabled = false;
+  }
+});
+
+document.querySelector("#auction-deduction-rows").addEventListener("click", async (event) => {
+  const button = event.target.closest("[data-delete-deduction]");
+  if (!button || !selectedRegion) return;
+  if (!window.confirm("Hapus catatan pengeluaran ini? Saldo akhir laporan akan dihitung ulang.")) return;
+  button.disabled = true;
+  deductionMessage.textContent = "";
+  try {
+    const region = regions[selectedRegion];
+    const response = await fetch(
+      `${region.apiBase}/auction-deductions/${encodeURIComponent(button.dataset.deleteDeduction)}`,
+      { method: "DELETE", credentials: "same-origin" }
+    );
+    await responseData(response);
+    await reloadCurrentReport();
+    deductionMessage.textContent = "Catatan pengeluaran berhasil dihapus.";
+    deductionMessage.classList.add("success");
+  } catch (error) {
+    deductionMessage.textContent = error.message;
+    deductionMessage.classList.remove("success");
+  } finally {
+    button.disabled = false;
   }
 });
 

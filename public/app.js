@@ -68,6 +68,14 @@ function money(value) {
   return currency.format(Number(value || 0));
 }
 
+function depositStatusLabel(value) {
+  return ({
+    not_deposited: "Uang belum disetor",
+    deposited_regional: "Uang disetor Regional",
+    deposited_hq: "Uang disetor kantor pusat"
+  })[value] || "Uang belum disetor";
+}
+
 function units(value) {
   return `${numberFormat.format(Number(value || 0))} unit`;
 }
@@ -429,9 +437,9 @@ async function loadSales() {
         <td>${dateLabel(sale.sale_date)}</td>
         <td><span class="table-primary">${escapeHtml(sale.asset_name)}</span><span class="table-secondary">${escapeHtml(sale.branch_name)} · ${escapeHtml(sale.code)}</span></td>
         <td>${units(sale.quantity_sold)}</td><td>${money(sale.unit_price)}</td><td>${money(sale.total_price)}</td>
-        <td>${escapeHtml(sale.notes || "-")}</td>
+        <td>${escapeHtml(depositStatusLabel(sale.deposit_status))}</td><td>${escapeHtml(sale.notes || "-")}</td>
         <td><button class="table-action" type="button" data-edit-sale="${sale.id}">Edit</button></td>
-      </tr>`).join("") : '<tr><td class="empty-cell" colspan="7">Belum ada transaksi barang terjual.</td></tr>';
+      </tr>`).join("") : '<tr><td class="empty-cell" colspan="8">Belum ada transaksi barang terjual.</td></tr>';
   } catch (error) { showToast(error.message, true); }
 }
 
@@ -540,6 +548,7 @@ function openSaleEdit(id) {
   form.elements.saleDate.value = String(sale.sale_date || "").slice(0, 10);
   form.elements.unitPrice.value = sale.unit_price;
   form.elements.totalPrice.value = sale.total_price;
+  form.elements.depositStatus.value = sale.deposit_status || "not_deposited";
   form.elements.notes.value = sale.notes || "";
   setMessage($("#sale-edit-message"), "");
   $("#sale-edit-dialog").showModal();

@@ -8,7 +8,9 @@ const {
   createSoldAssetsExcel,
   createSoldAssetsPdf,
   createSoldAssetsWord,
-  getSoldAssetsReport
+  getAuctionDeductions,
+  getSoldAssetsReport,
+  summarizeAuctionFinances
 } = require("../shared/sold-assets-report");
 
 const MAX_PHOTO_BYTES = 600 * 1024;
@@ -364,6 +366,18 @@ function createApp({
     return date;
   }
 
+  function requireDepositStatus(value, defaultValue = "not_deposited") {
+    const status = value === undefined || value === null || value === ""
+      ? defaultValue
+      : String(value);
+    if (!["not_deposited", "deposited_regional", "deposited_hq"].includes(status)) {
+      const error = new Error("Kategori setoran hasil lelang tidak valid.");
+      error.status = 400;
+      throw error;
+    }
+    return status;
+  }
+
   async function getAssetFields(body, { requireCode = true } = {}) {
     return {
       branchId: requireInteger(body.branchId, "Cabang", { minimum: 1 }),
@@ -677,6 +691,7 @@ function createApp({
     const saleDate = quantitySold > 0
       ? requireDate(req.body.saleDate, "Tanggal penjualan")
       : null;
+    const depositStatus = requireDepositStatus(req.body.depositStatus);
     const notes = String(req.body.notes || "").trim();
     if (quantitySold > quantity) {
       const error = new Error("Jumlah terjual tidak boleh melebihi jumlah masuk lelang.");
@@ -707,9 +722,12 @@ function createApp({
       `, [assetId, quantity, unitPrice, totalPrice, auctionDate, notes]);
       if (quantitySold > 0) {
         await client.query(`
-          INSERT INTO sales (auction_entry_id, quantity_sold, unit_price, total_price, sale_date, notes)
-          VALUES ($1, $2, $3, $4, $5, $6)
-        `, [rows[0].id, quantitySold, saleUnitPrice, saleTotalPrice, saleDate, notes]);
+          INSERT INTO sales (
+            auction_entry_id, quantity_sold, unit_price, total_price,
+            deposit_status, sale_date, notes
+          )
+          VALUES ($1, $2, $3, $4, $5, $6, $7)
+        `, [rows[0].id, quantitySold, saleUnitPrice, saleTotalPrice, depositStatus, saleDate, notes]);
       }
       await client.query("COMMIT");
       res.status(201).json(rows[0]);
@@ -782,7 +800,7 @@ function createApp({
     const { rows } = await pool.query(`
       SELECT s.id, s.auction_entry_id, b.id AS branch_id, b.name AS branch_name,
              a.code, a.name AS asset_name, s.quantity_sold, s.unit_price,
-             s.total_price, s.sale_date, s.notes
+             s.total_price, s.deposit_status, s.sale_date, s.notes
       FROM sales s
       JOIN auction_entries ae ON ae.id = s.auction_entry_id
       JOIN assets a ON a.id = ae.asset_id
@@ -825,6 +843,8 @@ function createApp({
       branchLabel = branchResult.rows[0].name;
     }
     const report = await getSoldAssetsReport(pool, { fromDate, toDate, branchId });
+    report.deductions = await getAuctionDeductions(pool, { fromDate, toDate, branchId });
+    report.financial = summarizeAuctionFinances(report.totals, report.deductions);
     const period = fromDate || toDate
       ? `${fromDate || "Awal data"} s.d. ${toDate || "Hari ini"}`
       : "Seluruh periode";
@@ -873,6 +893,8 @@ function createApp({
         totalQuantity: Number(report.totals.total_quantity),
         totalValue: report.totals.total_value
       },
+      financial: report.financial,
+      deductions: report.deductions,
       lastUpdatedAt: report.totals.last_updated_at
     });
   }));
@@ -883,12 +905,56 @@ function createApp({
   app.get("/api/reports/sold-assets.docx", requireInternal,
     asyncRoute(async (req, res) => sendSoldAssetsExport(req, res, "docx")));
 
+  app.post("/api/auction-deductions", requireInternal, asyncRoute(async (req, res) => {
+    const branchId = requireInteger(req.body.branchId, "Cabang", { minimum: 1 });
+    const deductionDate = requireDate(req.body.deductionDate, "Tanggal keluar");
+    const description = requireValue(req.body.description, "Keterangan");
+    if (description.length > 250) {
+      const error = new Error("Keterangan maksimal 250 karakter.");
+      error.status = 400;
+      throw error;
+    }
+    const amount = requireMoney(req.body.amount, "Jumlah pengeluaran");
+    if (Number(amount) <= 0) {
+      const error = new Error("Jumlah pengeluaran harus lebih besar dari nol.");
+      error.status = 400;
+      throw error;
+    }
+    const branch = await pool.query("SELECT id FROM branches WHERE id = $1", [branchId]);
+    if (!branch.rowCount) {
+      const error = new Error("Cabang tidak ditemukan.");
+      error.status = 404;
+      throw error;
+    }
+    const { rows } = await pool.query(`
+      INSERT INTO auction_deductions (branch_id, deduction_date, description, amount)
+      VALUES ($1, $2, $3, $4)
+      RETURNING id, branch_id, deduction_date, description, amount
+    `, [branchId, deductionDate, description, amount]);
+    res.status(201).json(rows[0]);
+  }));
+
+  app.delete("/api/auction-deductions/:id", requireInternal, asyncRoute(async (req, res) => {
+    const id = requireInteger(req.params.id, "ID pengeluaran", { minimum: 1 });
+    const result = await pool.query(
+      "DELETE FROM auction_deductions WHERE id = $1 RETURNING id",
+      [id]
+    );
+    if (!result.rowCount) {
+      const error = new Error("Data pengeluaran tidak ditemukan.");
+      error.status = 404;
+      throw error;
+    }
+    res.status(204).end();
+  }));
+
   app.post("/api/sales", requireInternal, asyncRoute(async (req, res) => {
     const auctionId = requireInteger(req.body.auctionEntryId, "Daftar lelang", { minimum: 1 });
     const quantity = requireInteger(req.body.quantitySold, "Jumlah terjual", { minimum: 1 });
     const unitPrice = requireMoney(req.body.unitPrice, "Harga satuan terjual");
     const totalPrice = requireMoney(req.body.totalPrice, "Harga total terjual");
     const saleDate = requireDate(req.body.saleDate, "Tanggal penjualan");
+    const depositStatus = requireDepositStatus(req.body.depositStatus);
     const notes = String(req.body.notes || "").trim();
     const client = await pool.connect();
     try {
@@ -912,9 +978,12 @@ function createApp({
         throw error;
       }
       const { rows } = await client.query(`
-        INSERT INTO sales (auction_entry_id, quantity_sold, unit_price, total_price, sale_date, notes)
-        VALUES ($1, $2, $3, $4, $5, $6) RETURNING *
-      `, [auctionId, quantity, unitPrice, totalPrice, saleDate, notes]);
+        INSERT INTO sales (
+          auction_entry_id, quantity_sold, unit_price, total_price,
+          deposit_status, sale_date, notes
+        )
+        VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING *
+      `, [auctionId, quantity, unitPrice, totalPrice, depositStatus, saleDate, notes]);
       await client.query("COMMIT");
       res.status(201).json(rows[0]);
     } catch (error) {
@@ -936,7 +1005,7 @@ function createApp({
     try {
       await client.query("BEGIN");
       const current = await client.query(
-        "SELECT s.auction_entry_id FROM sales s WHERE s.id = $1 FOR UPDATE",
+        "SELECT s.auction_entry_id, s.deposit_status FROM sales s WHERE s.id = $1 FOR UPDATE",
         [id]
       );
       if (!current.rowCount) {
@@ -945,6 +1014,7 @@ function createApp({
         throw error;
       }
       const auctionId = current.rows[0].auction_entry_id;
+      const depositStatus = requireDepositStatus(req.body.depositStatus, current.rows[0].deposit_status);
       const auction = await client.query(
         "SELECT quantity_listed FROM auction_entries WHERE id = $1",
         [auctionId]
@@ -961,9 +1031,9 @@ function createApp({
       const { rows } = await client.query(`
         UPDATE sales
         SET quantity_sold = $1, unit_price = $2, total_price = $3, sale_date = $4,
-            notes = $5, updated_at = NOW()
-        WHERE id = $6 RETURNING *
-      `, [quantity, unitPrice, totalPrice, saleDate, notes, id]);
+            deposit_status = $5, notes = $6, updated_at = NOW()
+        WHERE id = $7 RETURNING *
+      `, [quantity, unitPrice, totalPrice, saleDate, depositStatus, notes, id]);
       await client.query("COMMIT");
       res.json(rows[0]);
     } catch (error) {

@@ -271,11 +271,14 @@ h1 span { color: #176b50; }
 .report-submit:disabled { cursor: wait; opacity: .7; }
 .report-message { color: #ad4949; font-size: 12px; min-height: 18px; }
 .report-message.success { color: #176b50; }
-.report-totals { display: grid; gap: 12px; grid-template-columns: repeat(2, minmax(0, 1fr)); margin: 22px 0; }
+.report-totals { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); margin: 22px 0; }
 .report-totals article { background: #f5f8f6; border: 1px solid #e5ebe7; border-radius: 10px; padding: 14px; }
+.report-totals .report-ending-balance { background: #eaf5ef; border-color: #b7d6c4; }
+.report-ending-balance strong { color: #176b50; }
 .report-totals span, .report-totals strong { display: block; }
 .report-totals span { color: #71807a; font-size: 11px; }
 .report-totals strong { font-size: 18px; margin-top: 5px; }
+.report-section-heading { color: #153f35; font-size: 16px; margin: 26px 0 12px; }
 .report-table-wrap { overflow-x: auto; }
 .report-table { border-collapse: collapse; min-width: 760px; text-align: left; width: 100%; }
 .report-table th, .report-table td { border-bottom: 1px solid #e5ebe7; padding: 12px 10px; }
@@ -284,6 +287,39 @@ h1 span { color: #176b50; }
 .report-quantity, .report-currency, .report-table tfoot th:last-child { text-align: right; white-space: nowrap; }
 .report-table tfoot th { background: #eaf5ef; color: #153f35; font-weight: 800; }
 .report-empty { color: #71807a; text-align: center; }
+.deduction-delete {
+  background: #fff;
+  border: 1px solid #d5aaa2;
+  border-radius: 6px;
+  color: #9b4134;
+  cursor: pointer;
+  font: inherit;
+  padding: 5px 9px;
+}
+.deduction-delete:disabled { cursor: wait; opacity: .6; }
+.deduction-entry-panel {
+  background: #fff;
+  border: 1px solid #dce8df;
+  border-radius: 10px;
+  margin-top: 18px;
+  padding: 16px;
+}
+.deduction-entry-panel summary { color: #176b50; cursor: pointer; font-size: 14px; font-weight: 800; }
+.deduction-entry-panel > p { color: #71807a; font-size: 12px; line-height: 1.6; }
+.deduction-form { display: grid; gap: 12px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.deduction-form label { color: #53665b; display: grid; font-size: 11px; font-weight: 700; gap: 6px; }
+.deduction-form input, .deduction-form select {
+  background: #fff;
+  border: 1px solid #ccd9d0;
+  border-radius: 8px;
+  color: #1d2b27;
+  min-height: 42px;
+  padding: 9px 11px;
+  width: 100%;
+}
+.deduction-form input:focus, .deduction-form select:focus { border-color: #3c9b68; outline: 3px solid #e6f4eb; }
+.deduction-form .deduction-description { grid-column: span 2; }
+.deduction-form .report-submit { align-self: end; }
 .report-region-options { display: grid; gap: 16px; grid-template-columns: repeat(2, minmax(0, 1fr)); margin-top: 25px; }
 .report-region-choice {
   align-items: flex-start;
@@ -350,6 +386,8 @@ h1 span { color: #176b50; }
   .portal-footer { gap: 12px; padding-left: 20px; padding-right: 20px; }
   .report-panel { padding: 22px 16px; }
   .report-date-fields, .report-totals, .report-region-options { grid-template-columns: 1fr; }
+  .deduction-form { grid-template-columns: 1fr; }
+  .deduction-form .deduction-description { grid-column: auto; }
   .report-submit { width: 100%; }
   .report-document { padding: 18px 12px; }
   .report-document-header { min-height: 100px; padding-left: 88px; }
@@ -369,7 +407,8 @@ h1 span { color: #176b50; }
   body { background: #fff; color: #111; min-height: 0; }
   .portal-header, .portal-footer, #portal-dashboard, #report-back,
   #report-submenu-back, #report-region-menu, #sold-assets-report-form,
-  #sold-assets-report-message, .report-actions { display: none !important; }
+  #sold-assets-report-message, .report-actions, #deduction-entry-panel,
+  .deduction-action { display: none !important; }
   .portal-main { max-width: none; padding: 0; }
   .report-view, .report-panel { border: 0; box-shadow: none; margin: 0; max-width: none; padding: 0; }
   #report-detail-view, #sold-assets-report-results { display: block !important; }

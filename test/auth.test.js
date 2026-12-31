@@ -12,6 +12,18 @@ let insertedAssetValues;
 let insertedAssetSql;
 let reportQueryValues;
 let reportQuerySql;
+let deductionQueryValues;
+let deductionInsertValues;
+let deductionDeleteValues;
+let saleInsertValues;
+const auctionDeductions = [{
+  id: "5",
+  branch_id: "1",
+  branch_name: "Kantor Cabang Bekasi",
+  deduction_date: "2026-06-02",
+  description: "Biaya angkut",
+  amount: "20000.00"
+}];
 const reportRows = [
   {
     branch_name: "Kantor Cabang Bekasi",
@@ -42,6 +54,10 @@ const reportTotals = {
   transaction_count: 3,
   total_quantity: 6,
   total_value: "300000.00",
+  actual_sale_total: "350000.00",
+  not_deposited_total: "100000.00",
+  deposited_regional_total: "200000.00",
+  deposited_hq_total: "50000.00",
   last_updated_at: "2026-06-01T12:00:00.000Z"
 };
 const pool = {
@@ -57,10 +73,44 @@ const pool = {
             transaction_count: reportTotals.transaction_count,
             quantity_sold: reportTotals.total_quantity,
             total_value: reportTotals.total_value,
+            actual_sale_total: reportTotals.actual_sale_total,
+            not_deposited_total: reportTotals.not_deposited_total,
+            deposited_regional_total: reportTotals.deposited_regional_total,
+            deposited_hq_total: reportTotals.deposited_hq_total,
             last_updated_at: reportTotals.last_updated_at
           }
         ]
       };
+    }
+    if (sql.includes("FROM auction_deductions d")) {
+      deductionQueryValues = values;
+      return { rows: auctionDeductions.map((deduction) => ({ ...deduction })) };
+    }
+    if (sql.includes("SELECT id FROM branches WHERE id")) {
+      const branch = branches.find((item) => item.id === String(values[0]));
+      return { rows: branch ? [branch] : [], rowCount: branch ? 1 : 0 };
+    }
+    if (sql.includes("INSERT INTO auction_deductions")) {
+      deductionInsertValues = values;
+      const deduction = {
+        id: "6",
+        branch_id: values[0],
+        deduction_date: values[1],
+        description: values[2],
+        amount: values[3]
+      };
+      auctionDeductions.push({
+        ...deduction,
+        branch_name: branches.find((branch) => branch.id === String(values[0])).name
+      });
+      return { rows: [deduction] };
+    }
+    if (sql.includes("DELETE FROM auction_deductions")) {
+      deductionDeleteValues = values;
+      const index = auctionDeductions.findIndex((deduction) => deduction.id === String(values[0]));
+      if (index < 0) return { rows: [], rowCount: 0 };
+      auctionDeductions.splice(index, 1);
+      return { rows: [{ id: values[0] }], rowCount: 1 };
     }
     if (sql.includes("SELECT name FROM branches")) {
       const branch = branches.find((item) => item.id === String(values[0]));
@@ -77,6 +127,34 @@ const pool = {
       return { rows: [{ code: "AST-000001", photo_url: values[3] }] };
     }
     throw new Error(`Unexpected query in test: ${sql}`);
+  },
+  async connect() {
+    return {
+      async query(sql, values) {
+        if (sql === "BEGIN" || sql === "COMMIT" || sql === "ROLLBACK") return { rows: [] };
+        if (sql.includes("SELECT id, quantity_initial FROM assets")) {
+          return { rows: [{ id: 1, quantity_initial: 10 }], rowCount: 1 };
+        }
+        if (sql.includes("SELECT COALESCE(SUM(quantity_listed), 0)::int AS quantity FROM auction_entries")) {
+          return { rows: [{ quantity: 0 }] };
+        }
+        if (sql.includes("SELECT id, quantity_listed FROM auction_entries")) {
+          return { rows: [{ id: 1, quantity_listed: 10 }], rowCount: 1 };
+        }
+        if (sql.includes("SELECT COALESCE(SUM(quantity_sold), 0)::int AS quantity FROM sales")) {
+          return { rows: [{ quantity: 0 }] };
+        }
+        if (sql.includes("INSERT INTO sales")) {
+          saleInsertValues = values;
+          return { rows: [{ id: 7, deposit_status: values[4] }], rowCount: 1 };
+        }
+        if (sql.includes("INSERT INTO auction_entries")) {
+          return { rows: [{ id: 44 }], rowCount: 1 };
+        }
+        throw new Error(`Unexpected transaction query in test: ${sql}`);
+      },
+      release() {}
+    };
   }
 };
 
@@ -146,6 +224,10 @@ test("the main URL shows the regional dashboard selector", async () => {
   assert.match(html, /id="open-sold-assets-menu"/);
   assert.match(html, /data-report-region="regional1"/);
   assert.match(html, /data-report-region="regional2"/);
+  assert.match(html, /id="auction-deduction-form"/);
+  assert.match(html, /id="not-deposited-balance"/);
+  assert.match(html, /Tanggal Keluar/);
+  assert.match(html, /Kategori uang hasil lelang/);
   assert.match(html, /src="\/assets\/cms-maju-logo\.jpg"/);
   assert.match(html, /Download Word/);
   assert.match(html, /PIN dikelola terpisah/);
@@ -155,6 +237,7 @@ test("the main URL shows the regional dashboard selector", async () => {
   const script = await portalScript.text();
   assert.match(script, /\["II Yulianto", "Manager Ops"\]/);
   assert.doesNotMatch(script, /\["Yulianto", "Manager Ops II"\]/);
+  assert.match(script, /categories\.deposited_regional/);
 });
 
 test("the supplied CMS logo is served to the report template", async () => {
@@ -190,16 +273,184 @@ test("sold-asset reports require the Regional 1 session and only query the Regio
   assert.deepEqual(reportQueryValues, ["2026-01-01", "2026-12-31", 1]);
   assert.match(reportQuerySql, /ae\.total_price \* s\.quantity_sold \/ ae\.quantity_listed/);
   assert.match(reportQuerySql, /SUM\(sold_value\)/);
+  assert.match(reportQuerySql, /s\.total_price AS actual_sale_value/);
+  assert.match(reportQuerySql, /deposit_status = 'deposited_regional'/);
   assert.match(reportQuerySql, /SUM\(quantity_sold\)::int AS quantity_sold/);
   assert.match(reportQuerySql, /GROUP BY branch_id, branch_name, asset_id, asset_name, sale_date/);
   const data = await response.json();
   assert.equal(data.region, "Regional 1 Jawa Barat");
   assert.equal(data.branchLabel, "Kantor Cabang Bekasi");
   assert.deepEqual(data.totals, { transactionCount: 3, totalQuantity: 6, totalValue: "300000.00" });
+  assert.deepEqual(data.financial, {
+    proceeds: "350000.00",
+    deductions_total: "20000.00",
+    ending_balance: "330000.00",
+    categories: {
+      not_deposited: {
+        proceeds: "100000.00",
+        deductions: "0.00",
+        ending_balance: "100000.00"
+      },
+      deposited_regional: {
+        proceeds: "200000.00",
+        deductions: "20000.00",
+        ending_balance: "180000.00"
+      },
+      deposited_hq: {
+        proceeds: "50000.00",
+        deductions: "0.00",
+        ending_balance: "50000.00"
+      }
+    }
+  });
+  assert.equal(data.deductions[0].description, "Biaya angkut");
+  assert.deepEqual(deductionQueryValues, ["2026-01-01", "2026-12-31", 1]);
   assert.deepEqual(data.rows.map((row) => row.asset_name), ["Regulator Gas", "Kompor Gas", "Lemari Pakaian"]);
   assert.equal(data.rows[0].sold_date, "2026-06-02");
   assert.equal(data.rows[0].quantity_sold, 2);
   assert.equal(data.lastUpdatedAt, reportTotals.last_updated_at);
+});
+
+test("auction deductions require the regional PIN and update the branch-filtered ending balance", async () => {
+  await ready;
+  const origin = `http://127.0.0.1:${server.address().port}`;
+  const endpoint = `${origin}/api/auction-deductions`;
+  const denied = await fetch(endpoint, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      branchId: 1,
+      deductionDate: "2026-06-03",
+      description: "Biaya administrasi",
+      amount: "25000"
+    })
+  });
+  assert.equal(denied.status, 401);
+
+  const login = await fetch(`${origin}/api/auth`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ pin: "regional-pin-123" })
+  });
+  const cookie = login.headers.get("set-cookie").split(";")[0];
+  const invalid = await fetch(endpoint, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Cookie: cookie },
+    body: JSON.stringify({
+      branchId: 1,
+      deductionDate: "2026-06-03",
+      description: "Biaya administrasi",
+      amount: "0"
+    })
+  });
+  assert.equal(invalid.status, 400);
+
+  const created = await fetch(endpoint, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Cookie: cookie },
+    body: JSON.stringify({
+      branchId: 1,
+      deductionDate: "2026-06-03",
+      description: "Biaya administrasi",
+      amount: "25000"
+    })
+  });
+  assert.equal(created.status, 201);
+  assert.deepEqual(deductionInsertValues, [1, "2026-06-03", "Biaya administrasi", "25000.00"]);
+
+  const reportResponse = await fetch(
+    `${origin}/api/reports/sold-assets?fromDate=2026-06-01&toDate=2026-06-30&branchId=1`,
+    { headers: { Cookie: cookie } }
+  );
+  const report = await reportResponse.json();
+  assert.deepEqual(report.financial, {
+    proceeds: "350000.00",
+    deductions_total: "45000.00",
+    ending_balance: "305000.00",
+    categories: {
+      not_deposited: {
+        proceeds: "100000.00",
+        deductions: "0.00",
+        ending_balance: "100000.00"
+      },
+      deposited_regional: {
+        proceeds: "200000.00",
+        deductions: "45000.00",
+        ending_balance: "155000.00"
+      },
+      deposited_hq: {
+        proceeds: "50000.00",
+        deductions: "0.00",
+        ending_balance: "50000.00"
+      }
+    }
+  });
+
+  const deleted = await fetch(`${endpoint}/6`, { method: "DELETE", headers: { Cookie: cookie } });
+  assert.equal(deleted.status, 204);
+  assert.deepEqual(deductionDeleteValues, [6]);
+});
+
+test("sales record one of the three deposit categories", async () => {
+  await ready;
+  const origin = `http://127.0.0.1:${server.address().port}`;
+  const login = await fetch(`${origin}/api/auth`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ pin: "regional-pin-123" })
+  });
+  const cookie = login.headers.get("set-cookie").split(";")[0];
+  const body = {
+    auctionEntryId: 1,
+    quantitySold: 1,
+    unitPrice: "1000",
+    totalPrice: "1000",
+    saleDate: "2026-06-03",
+    depositStatus: "deposited_hq"
+  };
+  const rejected = await fetch(`${origin}/api/sales`, {
+    method: "POST",
+    headers: { Cookie: cookie, "Content-Type": "application/json" },
+    body: JSON.stringify({ ...body, depositStatus: "unknown" })
+  });
+  assert.equal(rejected.status, 400);
+
+  const response = await fetch(`${origin}/api/sales`, {
+    method: "POST",
+    headers: { Cookie: cookie, "Content-Type": "application/json" },
+    body: JSON.stringify(body)
+  });
+  assert.equal(response.status, 201);
+  assert.deepEqual(saleInsertValues, [1, 1, "1000.00", "1000.00", "deposited_hq", "2026-06-03", ""]);
+});
+
+test("auction input saves the selected deposit category with its sale", async () => {
+  await ready;
+  const origin = `http://127.0.0.1:${server.address().port}`;
+  const login = await fetch(`${origin}/api/auth`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ pin: "regional-pin-123" })
+  });
+  const cookie = login.headers.get("set-cookie").split(";")[0];
+  const response = await fetch(`${origin}/api/auctions`, {
+    method: "POST",
+    headers: { Cookie: cookie, "Content-Type": "application/json" },
+    body: JSON.stringify({
+      assetId: 1,
+      quantityListed: 1,
+      unitPrice: "700",
+      totalPrice: "700",
+      auctionDate: "2026-06-03",
+      quantitySold: 1,
+      saleUnitPrice: "500",
+      saleTotalPrice: "500",
+      saleDate: "2026-06-03",
+      depositStatus: "deposited_regional"
+    })
+  });
+  assert.equal(response.status, 201);
+  assert.deepEqual(saleInsertValues, [44, 1, "500.00", "500.00", "deposited_regional", "2026-06-03", ""]);
 });
 
 test("sold-asset reports export valid PDF, Excel, and Word documents", async () => {
@@ -230,6 +481,14 @@ test("sold-asset reports export valid PDF, Excel, and Word documents", async () 
   const excelZip = await JSZip.loadAsync(await excel.arrayBuffer());
   assert.ok(excelZip.file("xl/worksheets/sheet1.xml"));
   const excelSheet = await excelZip.file("xl/worksheets/sheet1.xml").async("string");
+  assert.match(excelSheet, /Hasil penjualan aktual/);
+  assert.match(excelSheet, /Total pengeluaran/);
+  assert.match(excelSheet, /Saldo akhir/);
+  assert.match(excelSheet, /Uang belum disetor/);
+  assert.match(excelSheet, /Uang disetor Regional/);
+  assert.match(excelSheet, /Uang disetor kantor pusat/);
+  assert.match(excelSheet, /Tanggal Keluar/);
+  assert.match(excelSheet, /Biaya angkut/);
   assert.match(excelSheet, /Nama Produk/);
   assert.match(excelSheet, /QTY Terjual/);
   assert.match(excelSheet, /A1:F/);
@@ -245,6 +504,12 @@ test("sold-asset reports export valid PDF, Excel, and Word documents", async () 
   const wordZip = await JSZip.loadAsync(await word.arrayBuffer());
   const wordDocument = await wordZip.file("word/document.xml").async("string");
   assert.match(wordDocument, /FORM LAPORAN ASET CABANG TERJUAL/);
+  assert.match(wordDocument, /Hasil penjualan aktual/);
+  assert.match(wordDocument, /Saldo akhir/);
+  assert.match(wordDocument, /Uang disetor Regional/);
+  assert.match(wordDocument, /Uang disetor kantor pusat/);
+  assert.match(wordDocument, /Tanggal Keluar/);
+  assert.match(wordDocument, /Biaya angkut/);
   assert.match(wordDocument, /Nama Produk/);
   assert.match(wordDocument, /QTY Terjual/);
   assert.ok(wordDocument.indexOf("Tanggal Terjual") < wordDocument.indexOf("Nama Produk"));

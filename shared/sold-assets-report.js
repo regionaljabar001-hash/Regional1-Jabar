@@ -40,6 +40,8 @@ async function getSoldAssetsReport(pool, { fromDate, toDate, branchId }) {
     WITH filtered_sales AS (
       SELECT s.id, s.sale_date, s.quantity_sold,
              ae.total_price * s.quantity_sold / ae.quantity_listed AS sold_value,
+             s.total_price AS actual_sale_value,
+             s.deposit_status,
              s.updated_at, b.id AS branch_id, b.name AS branch_name,
              a.id AS asset_id, a.name AS asset_name
       FROM sales s
@@ -54,7 +56,12 @@ async function getSoldAssetsReport(pool, { fromDate, toDate, branchId }) {
            COUNT(id)::int AS transaction_count,
            SUM(quantity_sold)::int AS quantity_sold,
            COALESCE(SUM(sold_value), 0)::text AS sold_value,
-           NULL::text AS total_value, NULL::timestamptz AS last_updated_at
+           NULL::text AS total_value,
+           COALESCE(SUM(actual_sale_value), 0)::text AS actual_sale_total,
+           NULL::text AS not_deposited_total,
+           NULL::text AS deposited_regional_total,
+           NULL::text AS deposited_hq_total,
+           NULL::timestamptz AS last_updated_at
     FROM filtered_sales
     GROUP BY branch_id, branch_name, asset_id, asset_name, sale_date
     UNION ALL
@@ -63,7 +70,15 @@ async function getSoldAssetsReport(pool, { fromDate, toDate, branchId }) {
            COUNT(id)::int AS transaction_count,
            COALESCE(SUM(quantity_sold), 0)::int AS quantity_sold,
            NULL::text AS sold_value,
-           COALESCE(SUM(sold_value), 0)::text AS total_value, MAX(updated_at) AS last_updated_at
+           COALESCE(SUM(sold_value), 0)::text AS total_value,
+           COALESCE(SUM(actual_sale_value), 0)::text AS actual_sale_total,
+           COALESCE(SUM(actual_sale_value) FILTER (WHERE deposit_status = 'not_deposited'), 0)::text
+             AS not_deposited_total,
+           COALESCE(SUM(actual_sale_value) FILTER (WHERE deposit_status = 'deposited_regional'), 0)::text
+             AS deposited_regional_total,
+           COALESCE(SUM(actual_sale_value) FILTER (WHERE deposit_status = 'deposited_hq'), 0)::text
+             AS deposited_hq_total,
+           MAX(updated_at) AS last_updated_at
     FROM filtered_sales
     ORDER BY row_type, sold_date DESC, branch_name, asset_name
   `, values);
@@ -74,7 +89,73 @@ async function getSoldAssetsReport(pool, { fromDate, toDate, branchId }) {
       transaction_count: totalsRow.transaction_count,
       total_quantity: totalsRow.quantity_sold,
       total_value: totalsRow.total_value,
+      actual_sale_total: totalsRow.actual_sale_total,
+      not_deposited_total: totalsRow.not_deposited_total,
+      deposited_regional_total: totalsRow.deposited_regional_total,
+      deposited_hq_total: totalsRow.deposited_hq_total,
       last_updated_at: totalsRow.last_updated_at
+    }
+  };
+}
+
+async function getAuctionDeductions(pool, { fromDate, toDate, branchId }) {
+  const { rows } = await pool.query(`
+    SELECT d.id, d.branch_id, b.name AS branch_name,
+           d.deduction_date::text AS deduction_date, d.description,
+           d.amount::text AS amount
+    FROM auction_deductions d
+    JOIN branches b ON b.id = d.branch_id
+    WHERE ($1::date IS NULL OR d.deduction_date >= $1::date)
+      AND ($2::date IS NULL OR d.deduction_date <= $2::date)
+      AND ($3::bigint IS NULL OR d.branch_id = $3::bigint)
+    ORDER BY d.deduction_date DESC, d.id DESC
+  `, [fromDate, toDate, branchId]);
+  return rows;
+}
+
+function moneyToCents(value) {
+  const match = /^(-?)(\d+)(?:\.(\d{1,2}))?$/.exec(String(value ?? "0"));
+  if (!match) throw new Error("Invalid monetary value in auction report.");
+  const cents = BigInt(match[2]) * 100n + BigInt((match[3] || "").padEnd(2, "0") || "0");
+  return match[1] === "-" ? -cents : cents;
+}
+
+function formatCents(cents) {
+  const sign = cents < 0n ? "-" : "";
+  const absolute = cents < 0n ? -cents : cents;
+  return `${sign}${absolute / 100n}.${String(absolute % 100n).padStart(2, "0")}`;
+}
+
+function summarizeAuctionFinances(totals, deductions) {
+  const deductionTotal = deductions.reduce(
+    (total, deduction) => total + moneyToCents(deduction.amount),
+    0n
+  );
+  const proceedsCents = moneyToCents(totals.actual_sale_total);
+  const notDeposited = moneyToCents(totals.not_deposited_total);
+  const depositedRegional = moneyToCents(totals.deposited_regional_total);
+  const depositedHq = moneyToCents(totals.deposited_hq_total);
+  const regionalBalance = depositedRegional - deductionTotal;
+  return {
+    proceeds: formatCents(proceedsCents),
+    deductions_total: formatCents(deductionTotal),
+    ending_balance: formatCents(proceedsCents - deductionTotal),
+    categories: {
+      not_deposited: {
+        proceeds: formatCents(notDeposited),
+        deductions: "0.00",
+        ending_balance: formatCents(notDeposited)
+      },
+      deposited_regional: {
+        proceeds: formatCents(depositedRegional),
+        deductions: formatCents(deductionTotal),
+        ending_balance: formatCents(regionalBalance)
+      },
+      deposited_hq: {
+        proceeds: formatCents(depositedHq),
+        deductions: "0.00",
+        ending_balance: formatCents(depositedHq)
+      }
     }
   };
 }
@@ -88,17 +169,26 @@ function excelCell(value, reference, style = 0, numberStyle = 3) {
 }
 
 async function createSoldAssetsExcel(report, metadata, JSZipImplementation) {
+  const financial = report.financial || {
+    proceeds: "0.00",
+    deductions_total: "0.00",
+    ending_balance: "0.00"
+  };
+  const deductions = report.deductions || [];
   const rows = [
     { values: [] },
     { values: [] },
     { values: [] },
     { values: [] },
-    { values: ["FORM LAPORAN ASET CABANG TERJUAL"], style: 6 },
-    { values: [metadata.region] },
-    { values: [`Periode laporan: ${metadata.period}`] },
-    { values: [`Cabang: ${metadata.branchLabel}`] },
-    { values: [`Jumlah transaksi aset terjual: ${report.totals.transaction_count}`] },
-    { values: [`Data diperbarui: ${formatTimestamp(report.totals.last_updated_at)}`] },
+    { values: ["FORM LAPORAN ASET CABANG TERJUAL"], style: 6, merge: true },
+    { values: [metadata.region], merge: true },
+    { values: [`Periode laporan: ${metadata.period}`], merge: true },
+    { values: [`Cabang: ${metadata.branchLabel}`], merge: true },
+    { values: [`Jumlah transaksi aset terjual: ${report.totals.transaction_count}`], merge: true },
+    { values: [`Hasil penjualan aktual: ${formatRupiah(financial.proceeds)}`], merge: true },
+    { values: [`Total pengeluaran: ${formatRupiah(financial.deductions_total)}`], merge: true },
+    { values: [`Saldo akhir: ${formatRupiah(financial.ending_balance)}`], style: 4, merge: true },
+    { values: [`Data diperbarui: ${formatTimestamp(report.totals.last_updated_at)}`], merge: true },
     { values: [] },
     { values: ["No.", "Cabang", "Tanggal Terjual", "Nama Produk", "QTY Terjual", "Nilai Lelang Terjual (Rp)"], style: 2 }
   ];
@@ -119,11 +209,68 @@ async function createSoldAssetsExcel(report, metadata, JSZipImplementation) {
     style: 4,
     numberStyles: { 4: 0, 5: 5 }
   });
+  rows.push({ values: [] });
+  rows.push({ values: ["SALDO PER KATEGORI SETORAN"], style: 1, merge: true });
+  rows.push({
+    values: ["Kategori setoran", "Hasil penjualan (Rp)", "", "Pengeluaran (Rp)", "", "Saldo akhir (Rp)"],
+    style: 2
+  });
+  for (const [label, category] of [
+    ["Uang belum disetor", financial.categories.not_deposited],
+    ["Uang disetor Regional", financial.categories.deposited_regional],
+    ["Uang disetor kantor pusat", financial.categories.deposited_hq]
+  ]) {
+    rows.push({
+      values: [
+        label,
+        Number(category.proceeds),
+        "",
+        Number(category.deductions),
+        "",
+        Number(category.ending_balance)
+      ]
+    });
+  }
+  rows.push({
+    values: [
+      "TOTAL",
+      Number(financial.proceeds),
+      "",
+      Number(financial.deductions_total),
+      "",
+      Number(financial.ending_balance)
+    ],
+    style: 4,
+    numberStyles: { 1: 5, 3: 5, 5: 5 }
+  });
+  rows.push({ values: [] });
+  rows.push({ values: ["RINCIAN PENGELUARAN UANG LELANG"], style: 1, merge: true });
+  rows.push({
+    values: ["No.", "Cabang", "Tanggal Keluar", "Keterangan", "", "Jumlah Pengeluaran (Rp)"],
+    style: 2
+  });
+  deductions.forEach((deduction, index) => {
+    rows.push({
+      values: [
+        index + 1,
+        deduction.branch_name,
+        formatDate(deduction.deduction_date),
+        deduction.description,
+        "",
+        Number(deduction.amount)
+      ]
+    });
+  });
+  rows.push({
+    values: ["", "", "", "TOTAL PENGELUARAN", "", Number(financial.deductions_total)],
+    style: 4,
+    numberStyles: { 5: 5 }
+  });
 
   const merges = [];
   const xmlRows = rows.map((row, rowIndex) => {
     const rowNumber = rowIndex + 1;
-    if (rowIndex >= 4 && rowIndex < 10) merges.push(`A${rowNumber}:F${rowNumber}`);
+    if (row.merge) merges.push(`A${rowNumber}:F${rowNumber}`);
     const cells = row.values.map((value, columnIndex) =>
       excelCell(
         value,
@@ -255,7 +402,7 @@ function wordCell(text, width, { align = "left", bold = false, fill = null, size
   return `<w:tc><w:tcPr><w:tcW w:w="${width}" w:type="dxa"/>${shading}</w:tcPr>${wordParagraph(text, { align, bold, size, color: bold ? "153F35" : "1D2B27" })}</w:tc>`;
 }
 
-function wordTable(rows, widths, { header = false, total = false } = {}) {
+function wordTable(rows, widths, { header = false, total = false, rightAlignFrom = 4 } = {}) {
   const borders = `<w:tblBorders>
     <w:top w:val="single" w:sz="6" w:color="AEBDB4"/><w:left w:val="single" w:sz="6" w:color="AEBDB4"/>
     <w:bottom w:val="single" w:sz="6" w:color="AEBDB4"/><w:right w:val="single" w:sz="6" w:color="AEBDB4"/>
@@ -268,7 +415,7 @@ function wordTable(rows, widths, { header = false, total = false } = {}) {
       value,
       widths[index],
       {
-        align: index >= 4 ? "right" : "left",
+        align: index >= rightAlignFrom ? "right" : "left",
         bold: isHeader || isTotal,
         fill: isHeader ? "176B50" : isTotal ? "EAF5EF" : null,
         size: isHeader ? 18 : 20
@@ -280,6 +427,12 @@ function wordTable(rows, widths, { header = false, total = false } = {}) {
 }
 
 async function createSoldAssetsWord(report, metadata, JSZipImplementation) {
+  const financial = report.financial || {
+    proceeds: "0.00",
+    deductions_total: "0.00",
+    ending_balance: "0.00"
+  };
+  const deductions = report.deductions || [];
   const tableRows = [["No.", "Cabang", "Tanggal Terjual", "Nama Produk", "QTY Terjual", "Nilai Lelang Terjual (Rp)"]];
   report.rows.forEach((row, index) => tableRows.push([
     String(index + 1),
@@ -291,6 +444,30 @@ async function createSoldAssetsWord(report, metadata, JSZipImplementation) {
   ]));
   tableRows.push(["", "TOTAL", "", "", String(report.totals.total_quantity), formatRupiah(report.totals.total_value)]);
   const widths = [650, 3300, 2100, 3200, 1300, 3200];
+  const deductionRows = [["No.", "Cabang", "Tanggal Keluar", "Keterangan", "Jumlah Pengeluaran (Rp)"]];
+  deductions.forEach((deduction, index) => deductionRows.push([
+    String(index + 1),
+    deduction.branch_name,
+    formatDate(deduction.deduction_date),
+    deduction.description,
+    formatRupiah(deduction.amount)
+  ]));
+  deductionRows.push(["", "", "", "TOTAL PENGELUARAN", formatRupiah(financial.deductions_total)]);
+  const deductionWidths = [700, 3000, 2100, 5000, 3500];
+  const categoryRows = [
+    ["Kategori setoran", "Hasil penjualan (Rp)", "Pengeluaran (Rp)", "Saldo akhir (Rp)"],
+    ["Uang belum disetor", formatRupiah(financial.categories.not_deposited.proceeds),
+      formatRupiah(financial.categories.not_deposited.deductions),
+      formatRupiah(financial.categories.not_deposited.ending_balance)],
+    ["Uang disetor Regional", formatRupiah(financial.categories.deposited_regional.proceeds),
+      formatRupiah(financial.categories.deposited_regional.deductions),
+      formatRupiah(financial.categories.deposited_regional.ending_balance)],
+    ["Uang disetor kantor pusat", formatRupiah(financial.categories.deposited_hq.proceeds),
+      formatRupiah(financial.categories.deposited_hq.deductions),
+      formatRupiah(financial.categories.deposited_hq.ending_balance)],
+    ["TOTAL", formatRupiah(financial.proceeds), formatRupiah(financial.deductions_total),
+      formatRupiah(financial.ending_balance)]
+  ];
   const signatures = metadata.signatories.map((person) =>
     `<w:tc><w:tcPr><w:tcW w:w="3825" w:type="dxa"/></w:tcPr>
       <w:p><w:pPr><w:spacing w:after="1200"/></w:pPr><w:r><w:t></w:t></w:r></w:p>
@@ -309,8 +486,19 @@ async function createSoldAssetsWord(report, metadata, JSZipImplementation) {
     ${wordParagraph(`Periode laporan: ${metadata.period}`)}
     ${wordParagraph(`Cabang: ${metadata.branchLabel}`)}
     ${wordParagraph(`Jumlah transaksi aset terjual: ${report.totals.transaction_count}`)}
+    ${wordParagraph(`Hasil penjualan aktual: ${formatRupiah(financial.proceeds)}`)}
+    ${wordParagraph(`Total pengeluaran: ${formatRupiah(financial.deductions_total)}`)}
+    ${wordParagraph(`Saldo akhir: ${formatRupiah(financial.ending_balance)}`, { bold: true })}
     ${wordParagraph(`Data diperbarui: ${formatTimestamp(report.totals.last_updated_at)}`)}
     ${wordTable(tableRows, widths, { header: true, total: true })}
+    ${wordParagraph("SALDO PER KATEGORI SETORAN", { bold: true, size: 24, color: "176B50" })}
+    ${wordTable(categoryRows, [5000, 3500, 3500, 3800], {
+      header: true,
+      total: true,
+      rightAlignFrom: 1
+    })}
+    ${wordParagraph("RINCIAN PENGELUARAN UANG LELANG", { bold: true, size: 24, color: "176B50" })}
+    ${wordTable(deductionRows, deductionWidths, { header: true, total: true })}
     <w:p><w:pPr><w:spacing w:before="600"/></w:pPr><w:r><w:t></w:t></w:r></w:p>
     <w:tbl><w:tblPr><w:tblW w:w="0" w:type="auto"/></w:tblPr>
       <w:tblGrid>${signatureGrid}</w:tblGrid>
@@ -342,6 +530,12 @@ async function createSoldAssetsWord(report, metadata, JSZipImplementation) {
 
 async function createSoldAssetsPdf(report, metadata, PDFDocumentImplementation) {
   return new Promise((resolve, reject) => {
+    const financial = report.financial || {
+      proceeds: "0.00",
+      deductions_total: "0.00",
+      ending_balance: "0.00"
+    };
+    const deductions = report.deductions || [];
     const document = new PDFDocumentImplementation({ size: [...F4_LANDSCAPE], margin: 36 });
     const chunks = [];
     document.on("data", (chunk) => chunks.push(chunk));
@@ -353,6 +547,13 @@ async function createSoldAssetsPdf(report, metadata, PDFDocumentImplementation) 
     const left = 36;
     const tableWidth = pageWidth - left * 2;
     const columns = [34, 150, 90, 155, 68, tableWidth - 497];
+    const deductionColumns = [34, 132, 82, tableWidth - 34 - 132 - 82 - 105, 105];
+    const balanceColumns = [
+      tableWidth * 0.32,
+      tableWidth * 0.24,
+      tableWidth * 0.22,
+      tableWidth * 0.22
+    ];
     const drawLogo = () => {
       document.image(LOGO_PATH, left, 20, { fit: [90, 80], align: "center", valign: "center" });
     };
@@ -385,6 +586,54 @@ async function createSoldAssetsPdf(report, metadata, PDFDocumentImplementation) 
       });
       return top + height;
     };
+    const drawDeductionHeader = (top) => {
+      const height = 25;
+      document.rect(left, top, tableWidth, height).fillAndStroke("#176b50", "#176b50");
+      const labels = ["No.", "Cabang", "Tanggal Keluar", "Keterangan", "Jumlah (Rp)"];
+      let x = left;
+      document.fillColor("#ffffff").font("Helvetica-Bold").fontSize(9);
+      labels.forEach((label, index) => {
+        document.text(label, x + 6, top + 8, {
+          width: deductionColumns[index] - 12,
+          align: index === labels.length - 1 ? "right" : "left"
+        });
+        x += deductionColumns[index];
+      });
+      document.fillColor("#1d2b27");
+      return top + height;
+    };
+    const drawDeductionRow = (values, top, bold = false) => {
+      const height = 24;
+      let x = left;
+      document.font(bold ? "Helvetica-Bold" : "Helvetica").fontSize(9);
+      values.forEach((value, index) => {
+        document.rect(x, top, deductionColumns[index], height).stroke("#b7c8bd");
+        document.text(String(value ?? ""), x + 6, top + 7, {
+          width: deductionColumns[index] - 12,
+          align: index === values.length - 1 ? "right" : "left",
+          ellipsis: true
+        });
+        x += deductionColumns[index];
+      });
+      return top + height;
+    };
+    const drawBalanceTableRow = (values, top, header = false, bold = false) => {
+      const height = 25;
+      let x = left;
+      document.font(header || bold ? "Helvetica-Bold" : "Helvetica").fontSize(9);
+      if (header) document.rect(left, top, tableWidth, height).fillAndStroke("#176b50", "#176b50");
+      values.forEach((value, index) => {
+        if (!header) document.rect(x, top, balanceColumns[index], height).stroke("#b7c8bd");
+        document.fillColor(header ? "#ffffff" : "#1d2b27").text(String(value ?? ""), x + 6, top + 8, {
+          width: balanceColumns[index] - 12,
+          align: index > 0 ? "right" : "left",
+          ellipsis: true
+        });
+        x += balanceColumns[index];
+      });
+      document.fillColor("#1d2b27");
+      return top + height;
+    };
     const drawSignatures = (top) => {
       const columnWidth = tableWidth / metadata.signatories.length;
       metadata.signatories.forEach((person, index) => {
@@ -402,8 +651,11 @@ async function createSoldAssetsPdf(report, metadata, PDFDocumentImplementation) 
     document.text(`Periode laporan: ${metadata.period}`, left, 124);
     document.text(`Cabang: ${metadata.branchLabel}`, left, 139);
     document.text(`Jumlah transaksi aset terjual: ${report.totals.transaction_count}`, left, 154);
-    document.text(`Data diperbarui: ${formatTimestamp(report.totals.last_updated_at)}`, left + 350, 154);
-    let y = drawTableHeader(176);
+    document.text(`Hasil penjualan aktual: ${formatRupiah(financial.proceeds)}`, left, 169);
+    document.text(`Total pengeluaran: ${formatRupiah(financial.deductions_total)}`, left, 184);
+    document.font("Helvetica-Bold").text(`Saldo akhir: ${formatRupiah(financial.ending_balance)}`, left, 199);
+    document.font("Helvetica").text(`Data diperbarui: ${formatTimestamp(report.totals.last_updated_at)}`, left + 350, 199);
+    let y = drawTableHeader(220);
     if (report.rows.length) {
       report.rows.forEach((row, index) => {
         if (y + 24 > pageHeight - 130) {
@@ -422,12 +674,69 @@ async function createSoldAssetsPdf(report, metadata, PDFDocumentImplementation) 
     } else {
       y = drawRow(["", "Data transaksi belum tersedia", "", "", "", ""], y);
     }
-    if (y + 135 > pageHeight - 36) {
+    if (y + 70 > pageHeight - 36) {
       document.addPage({ size: [...F4_LANDSCAPE], margin: 36 });
       y = 45;
     }
     y = drawRow(["", "TOTAL", "", "", report.totals.total_quantity, formatRupiah(report.totals.total_value)], y, true);
-    drawSignatures(y + 10);
+    if (y + 180 > pageHeight - 36) {
+      document.addPage({ size: [...F4_LANDSCAPE], margin: 36 });
+      y = 45;
+    }
+    y += 14;
+    document.font("Helvetica-Bold").fontSize(10).text("SALDO PER KATEGORI SETORAN", left, y);
+    y += 18;
+    y = drawBalanceTableRow(
+      ["Kategori setoran", "Hasil penjualan (Rp)", "Pengeluaran (Rp)", "Saldo akhir (Rp)"],
+      y,
+      true
+    );
+    const categories = report.financial.categories;
+    for (const [label, category] of [
+      ["Uang belum disetor", categories.not_deposited],
+      ["Uang disetor Regional", categories.deposited_regional],
+      ["Uang disetor kantor pusat", categories.deposited_hq]
+    ]) {
+      y = drawBalanceTableRow([
+        label,
+        formatRupiah(category.proceeds),
+        formatRupiah(category.deductions),
+        formatRupiah(category.ending_balance)
+      ], y);
+    }
+    y = drawBalanceTableRow([
+      "TOTAL",
+      formatRupiah(financial.proceeds),
+      formatRupiah(financial.deductions_total),
+      formatRupiah(financial.ending_balance)
+    ], y, false, true);
+    y += 14;
+    document.font("Helvetica-Bold").fontSize(10).text("RINCIAN PENGELUARAN UANG LELANG", left, y);
+    y += 18;
+    y = drawDeductionHeader(y);
+    if (deductions.length) {
+      deductions.forEach((deduction, index) => {
+        if (y + 24 > pageHeight - 90) {
+          document.addPage({ size: [...F4_LANDSCAPE], margin: 36 });
+          y = drawDeductionHeader(45);
+        }
+        y = drawDeductionRow([
+          index + 1,
+          deduction.branch_name,
+          formatDate(deduction.deduction_date),
+          deduction.description,
+          formatRupiah(deduction.amount)
+        ], y);
+      });
+    } else {
+      y = drawDeductionRow(["", "", "", "Belum ada pengeluaran", ""], y);
+    }
+    if (y + 115 > pageHeight - 36) {
+      document.addPage({ size: [...F4_LANDSCAPE], margin: 36 });
+      y = 45;
+    }
+    drawDeductionRow(["", "", "", "TOTAL PENGELUARAN", formatRupiah(financial.deductions_total)], y, true);
+    drawSignatures(y + 45);
     document.end();
   });
 }
@@ -439,5 +748,7 @@ module.exports = {
   formatDate,
   formatRupiah,
   formatTimestamp,
-  getSoldAssetsReport
+  getAuctionDeductions,
+  getSoldAssetsReport,
+  summarizeAuctionFinances
 };

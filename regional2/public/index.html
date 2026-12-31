@@ -156,6 +156,13 @@
             <label>Tanggal penjualan<input name="saleDate" type="date"></label>
             <label>Harga satuan terjual (Rp)<input name="saleUnitPrice" type="number" min="0" step="0.01" value="0"></label>
             <label>Harga total terjual (Rp)<input name="saleTotalPrice" type="number" min="0" step="0.01" value="0"></label>
+            <label class="span-2">Kategori uang hasil lelang
+              <select name="depositStatus">
+                <option value="not_deposited">Uang belum disetor</option>
+                <option value="deposited_regional">Uang disetor Regional</option>
+                <option value="deposited_hq">Uang disetor kantor pusat</option>
+              </select>
+            </label>
             <label class="span-2">Keterangan lelang / penjualan<textarea name="notes" rows="3"></textarea></label>
             <div class="span-2 form-footer"><p class="form-message" id="auction-message" aria-live="polite"></p><button class="button button-primary" type="submit">Simpan lelang &amp; hasil penjualan</button></div>
           </form>
@@ -178,7 +185,7 @@
         <div class="page-heading"><div><p class="eyebrow">HASIL PENJUALAN</p><h1>Barang Terjual</h1><p class="muted">Setiap pencatatan mengurangi stok berdasarkan jumlah yang benar-benar terjual.</p></div></div>
         <div class="panel">
           <div class="panel-heading"><div><h2>Riwayat transaksi terjual</h2><p class="muted">Riwayat pencatatan hasil lelang.</p></div></div>
-          <div class="table-wrap"><table><thead><tr><th>Tanggal</th><th>Cabang / Barang</th><th>Qty terjual</th><th>Harga satuan</th><th>Harga total</th><th>Keterangan</th><th>Aksi</th></tr></thead><tbody id="sales-table"></tbody></table></div>
+          <div class="table-wrap"><table><thead><tr><th>Tanggal</th><th>Cabang / Barang</th><th>Qty terjual</th><th>Harga satuan</th><th>Harga total</th><th>Kategori setoran</th><th>Keterangan</th><th>Aksi</th></tr></thead><tbody id="sales-table"></tbody></table></div>
         </div>
       </section>
 
@@ -234,6 +241,13 @@
           <label>Tanggal penjualan<input name="saleDate" type="date" required></label>
           <label>Harga satuan (Rp)<input name="unitPrice" type="number" min="0" step="0.01" required></label>
           <label>Harga total (Rp)<input name="totalPrice" type="number" min="0" step="0.01" required></label>
+          <label class="span-2">Kategori uang hasil lelang
+            <select name="depositStatus">
+              <option value="not_deposited">Uang belum disetor</option>
+              <option value="deposited_regional">Uang disetor Regional</option>
+              <option value="deposited_hq">Uang disetor kantor pusat</option>
+            </select>
+          </label>
           <label class="span-2">Keterangan<textarea name="notes" rows="3"></textarea></label>
           <div class="span-2 form-footer"><p class="form-message" id="sale-edit-message"></p><div><button class="button button-outline" type="button" data-close-dialog="sale-edit-dialog">Batal</button><button class="button button-primary" type="submit">Simpan perubahan</button></div></div>
         </form>
