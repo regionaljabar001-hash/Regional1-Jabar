@@ -1,4 +1,4 @@
-```yaml
+
 name: Deploy Regional 02 Jabar
 
 on:
@@ -15,6 +15,9 @@ concurrency:
   group: regional2-jabar-production
   cancel-in-progress: false
 
+permissions:
+  contents: read
+
 jobs:
   test:
     name: Test Regional 02
@@ -25,10 +28,10 @@ jobs:
 
     steps:
       - name: Checkout Repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v5
         with:
           node-version: 22
           cache: npm
@@ -40,7 +43,7 @@ jobs:
       - name: Run Tests
         run: npm test
 
-      - name: Validate deployment scripts
+      - name: Validate Deployment Scripts
         run: |
           set -euo pipefail
           bash -n deploy/provision-vps.sh
@@ -51,10 +54,11 @@ jobs:
     name: Deploy Regional 02 to VPS
     needs: test
     runs-on: ubuntu-latest
+    environment: production
 
     steps:
       - name: Checkout Repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Setup SSH
         env:
@@ -74,24 +78,22 @@ jobs:
           printf '%s\n' "$VPS_SSH_KEY" > ~/.ssh/id_ed25519
           chmod 600 ~/.ssh/id_ed25519
 
-          # Pastikan private key dapat dibaca dan cocok dengan key VPS.
           ssh-keygen -y -f ~/.ssh/id_ed25519 > ~/.ssh/id_ed25519.pub
 
           ACTUAL_KEY_FINGERPRINT="$(ssh-keygen -lf ~/.ssh/id_ed25519.pub | awk '{print $2}')"
           EXPECTED_KEY_FINGERPRINT='SHA256:sGypKjZP/DcCdrtV2fJv2iPQbCQsnDf8x7KOSNJbVGs'
 
-          echo "Fingerprint private key dari GitHub Actions: $ACTUAL_KEY_FINGERPRINT"
+          echo "SSH key fingerprint: $ACTUAL_KEY_FINGERPRINT"
 
           if [ "$ACTUAL_KEY_FINGERPRINT" != "$EXPECTED_KEY_FINGERPRINT" ]; then
-            echo "::error::Fingerprint private key GitHub Actions tidak cocok dengan public key di VPS."
+            echo "::error::Private key dari GitHub Secret tidak cocok dengan public key VPS."
             exit 1
           fi
 
-          # Verifikasi identitas host VPS.
           HOST_KEYS="$(ssh-keyscan -T 10 -p "$VPS_PORT" -t rsa "$VPS_HOST" 2>/dev/null)"
 
           if [ -z "$HOST_KEYS" ]; then
-            echo "::error::Tidak dapat mengambil RSA host key dari VPS."
+            echo "::error::Gagal mengambil host key VPS."
             exit 1
           fi
 
@@ -101,16 +103,16 @@ jobs:
           if [ "$ACTUAL_HOST_FINGERPRINT" != "$EXPECTED_HOST_FINGERPRINT" ]; then
             echo "::error::Fingerprint host VPS tidak cocok."
             echo "Expected: $EXPECTED_HOST_FINGERPRINT"
-            echo "Received: $ACTUAL_HOST_FINGERPRINT"
+            echo "Actual: $ACTUAL_HOST_FINGERPRINT"
             exit 1
           fi
 
           printf '%s\n' "$HOST_KEYS" > ~/.ssh/known_hosts
           chmod 600 ~/.ssh/known_hosts
 
-          echo "Private key dan host key VPS berhasil diverifikasi."
+          echo "SSH key dan identitas host VPS berhasil diverifikasi."
 
-      - name: Verify VPS SSH authentication
+      - name: Verify VPS SSH Authentication
         env:
           VPS_HOST: ${{ secrets.VPS_HOST }}
           VPS_USER: ${{ secrets.VPS_USER }}
@@ -123,7 +125,7 @@ jobs:
           VPS_PORT="${VPS_PORT:-22}"
 
           if [ "$VPS_USER" != "root" ]; then
-            echo "::error::VPS_USER harus root karena public key Regional 02 terpasang di /root/.ssh/authorized_keys."
+            echo "::error::VPS_USER harus root karena key terpasang di /root/.ssh/authorized_keys."
             exit 1
           fi
 
@@ -135,16 +137,14 @@ jobs:
             -o StrictHostKeyChecking=yes
           )
 
-          echo "Memverifikasi autentikasi SSH ke VPS..."
-
           SSH_RESULT="$(ssh "${SSH_OPTIONS[@]}" "$VPS_USER@$VPS_HOST" 'whoami')"
 
           if [ "$SSH_RESULT" != "root" ]; then
-            echo "::error::SSH berhasil tetapi akun remote bukan root."
+            echo "::error::Autentikasi SSH tidak menggunakan akun root."
             exit 1
           fi
 
-          echo "SSH AUTH BERHASIL. Akun VPS: $SSH_RESULT"
+          echo "SSH AUTH BERHASIL: $SSH_RESULT"
 
       - name: Provision Regional 02 VPS
         env:
@@ -170,7 +170,7 @@ jobs:
 
           if ssh "${SSH_OPTIONS[@]}" "$VPS_USER@$VPS_HOST" \
             'test -f /etc/regional2-jabar.provisioned'; then
-            echo "Provisioning awal Regional 02 sudah tersedia; dilewati."
+            echo "Provisioning Regional 02 sudah tersedia."
           else
             {
               printf 'set -euo pipefail\n'
@@ -184,7 +184,7 @@ jobs:
               'sudo -n /bin/bash -s'
           fi
 
-      - name: Check VPS prerequisites
+      - name: Check VPS Prerequisites
         env:
           VPS_HOST: ${{ secrets.VPS_HOST }}
           VPS_USER: ${{ secrets.VPS_USER }}
@@ -196,4 +196,201 @@ jobs:
           : "${VPS_USER:?VPS_USER belum diatur}"
           VPS_PORT="${VPS_PORT:-22}"
 
-          ssh -
+          SSH_OPTIONS=(
+            -i ~/.ssh/id_ed25519
+            -p "$VPS_PORT"
+            -o IdentitiesOnly=yes
+            -o BatchMode=yes
+            -o StrictHostKeyChecking=yes
+          )
+
+          ssh "${SSH_OPTIONS[@]}" "$VPS_USER@$VPS_HOST" 'bash -s' <<'REMOTE'
+          set -euo pipefail
+
+          test -f /etc/regional2-jabar.provisioned
+          test -f /etc/regional2-jabar.env
+          test -f /etc/systemd/system/regional2-jabar.service
+
+          command -v node
+          command -v npm
+          command -v nginx
+          command -v psql
+
+          nginx -t
+          systemctl is-active --quiet nginx
+          systemctl is-active --quiet postgresql
+
+          echo "Prasyarat VPS Regional 02 lengkap."
+          REMOTE
+
+      - name: Package Regional 02
+        run: |
+          set -euo pipefail
+
+          tar \
+            --exclude=node_modules \
+            --exclude=.env \
+            --exclude=.git \
+            -czf "/tmp/regional2-${GITHUB_SHA}.tar.gz" \
+            -C regional2 .
+
+          test -s "/tmp/regional2-${GITHUB_SHA}.tar.gz"
+
+      - name: Upload Regional 02 Release
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          VPS_PORT: ${{ secrets.VPS_PORT }}
+        run: |
+          set -euo pipefail
+
+          : "${VPS_HOST:?VPS_HOST belum diatur}"
+          : "${VPS_USER:?VPS_USER belum diatur}"
+          VPS_PORT="${VPS_PORT:-22}"
+
+          SSH_OPTIONS=(
+            -i ~/.ssh/id_ed25519
+            -p "$VPS_PORT"
+            -o IdentitiesOnly=yes
+            -o BatchMode=yes
+            -o StrictHostKeyChecking=yes
+          )
+
+          ARCHIVE="regional2-${GITHUB_SHA}.tar.gz"
+
+          scp "${SSH_OPTIONS[@]}" \
+            "/tmp/$ARCHIVE" \
+            "$VPS_USER@$VPS_HOST:/tmp/$ARCHIVE"
+
+          echo "Paket Regional 02 berhasil dikirim."
+
+      - name: Activate Release and Rollback Protection
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          VPS_PORT: ${{ secrets.VPS_PORT }}
+        run: |
+          set -euo pipefail
+
+          VPS_PORT="${VPS_PORT:-22}"
+          ARCHIVE="regional2-${GITHUB_SHA}.tar.gz"
+          RELEASE_ID="${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-${GITHUB_SHA}"
+
+          SSH_OPTIONS=(
+            -i ~/.ssh/id_ed25519
+            -p "$VPS_PORT"
+            -o IdentitiesOnly=yes
+            -o BatchMode=yes
+            -o StrictHostKeyChecking=yes
+          )
+
+          ssh "${SSH_OPTIONS[@]}" "$VPS_USER@$VPS_HOST" \
+            "sudo -n env RELEASE_ID='$RELEASE_ID' ARCHIVE='$ARCHIVE' /bin/bash -s" <<'REMOTE'
+          set -Eeuo pipefail
+
+          BASE="/opt/regional2-jabar"
+          RELEASE="$BASE/releases/$RELEASE_ID"
+          CURRENT="$BASE/app"
+          ARCHIVE_PATH="/tmp/$ARCHIVE"
+
+          test -f "$ARCHIVE_PATH"
+          test -f /etc/regional2-jabar.provisioned
+          test -f /etc/regional2-jabar.env
+
+          install -d -m 0755 "$BASE/releases" "$BASE/backups" "$BASE/uploads"
+
+          PREVIOUS=""
+          if [ -L "$CURRENT" ]; then
+            PREVIOUS="$(readlink -f "$CURRENT" || true)"
+          elif [ -e "$CURRENT" ]; then
+            echo "Path app sudah ada tetapi bukan symlink. Deploy dibatalkan demi keamanan."
+            exit 1
+          fi
+
+          mkdir -p "$RELEASE"
+          tar -xzf "$ARCHIVE_PATH" -C "$RELEASE"
+
+          test -f "$RELEASE/package.json"
+          test -f "$RELEASE/package-lock.json"
+          test -f "$RELEASE/server/index.js"
+          test -f "$RELEASE/server/schema.sql"
+
+          cd "$RELEASE"
+          npm ci --omit=dev --no-audit --no-fund
+
+          ln -sfn "$RELEASE" "$CURRENT"
+
+          if ! systemctl restart regional2-jabar.service; then
+            echo "Restart gagal. Mengembalikan release sebelumnya."
+
+            if [ -n "$PREVIOUS" ] && [ -d "$PREVIOUS" ]; then
+              ln -sfn "$PREVIOUS" "$CURRENT"
+              systemctl restart regional2-jabar.service || true
+            else
+              rm -f "$CURRENT"
+            fi
+
+            systemctl status regional2-jabar.service --no-pager || true
+            exit 1
+          fi
+
+          sleep 3
+
+          if ! systemctl is-active --quiet regional2-jabar.service; then
+            echo "Service tidak aktif. Menjalankan rollback."
+
+            if [ -n "$PREVIOUS" ] && [ -d "$PREVIOUS" ]; then
+              ln -sfn "$PREVIOUS" "$CURRENT"
+              systemctl restart regional2-jabar.service || true
+            else
+              rm -f "$CURRENT"
+            fi
+
+            journalctl -u regional2-jabar.service -n 80 --no-pager || true
+            exit 1
+          fi
+
+          rm -f "$ARCHIVE_PATH"
+
+          # Pertahankan lima release terakhir untuk kebutuhan rollback.
+          mapfile -t OLD_RELEASES < <(
+            find "$BASE/releases" -mindepth 1 -maxdepth 1 -type d \
+              ! -path "$RELEASE" -printf '%T@ %p\n' |
+              sort -rn |
+              tail -n +5 |
+              cut -d' ' -f2-
+          )
+
+          if [ "${#OLD_RELEASES[@]}" -gt 0 ]; then
+            printf '%s\n' "${OLD_RELEASES[@]}" | xargs -r rm -rf --
+          fi
+
+          echo "Regional 02 berhasil diaktifkan."
+          systemctl status regional2-jabar.service --no-pager
+          REMOTE
+
+      - name: Final Deployment Verification
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          VPS_PORT: ${{ secrets.VPS_PORT }}
+        run: |
+          set -euo pipefail
+
+          VPS_PORT="${VPS_PORT:-22}"
+
+          SSH_OPTIONS=(
+            -i ~/.ssh/id_ed25519
+            -p "$VPS_PORT"
+            -o IdentitiesOnly=yes
+            -o BatchMode=yes
+            -o StrictHostKeyChecking=yes
+          )
+
+          ssh "${SSH_OPTIONS[@]}" "$VPS_USER@$VPS_HOST" \
+            'set -euo pipefail
+             systemctl is-active --quiet regional2-jabar.service
+             nginx -t
+             test -L /opt/regional2-jabar/app
+             test -f /opt/regional2-jabar/app/server/index.js
+             echo "VERIFIKASI DEPLOYMENT REGIONAL 02 BERHASIL"'
