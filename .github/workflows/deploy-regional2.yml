@@ -78,7 +78,7 @@ jobs:
             exit 1
           fi
 
-          EXPECTED_FINGERPRINT='SHA256:c/tAPUZEmj0HQwuhGfYzxqRwGxXoWqMzqNCiIdM692U'
+          EXPECTED_FINGERPRINT='SHA256:t3h4GKdD00v3k5aEABh5IuzHepcFQdK2uUySayh/C+M''
           ACTUAL_FINGERPRINT="$(printf '%s\n' "$HOST_KEYS" | ssh-keygen -lf - | awk '{print $2}')"
           if [ "$ACTUAL_FINGERPRINT" != "$EXPECTED_FINGERPRINT" ]; then
             echo "::error::Fingerprint host VPS tidak cocok. Expected $EXPECTED_FINGERPRINT, received $ACTUAL_FINGERPRINT."
