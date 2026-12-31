@@ -581,6 +581,7 @@ test("Regional 01 remains available through its dashboard route", async () => {
   assert.doesNotMatch(html, /simulator|sim-initial|simulation-results/i);
   const assetPage = html.match(/<section class="page" data-page="assets" hidden>([\s\S]*?)<\/section>/)?.[1];
   const inventoryPage = html.match(/<section class="page" data-page="inventory-list" hidden>([\s\S]*?)<\/section>/)?.[1];
+  const expensesPage = html.match(/<section class="page" data-page="expenses" hidden>([\s\S]*?)<\/section>/)?.[1];
   assert.match(assetPage, /id="asset-form"/);
   assert.match(assetPage, /name="code"[^>]*readonly/);
   assert.doesNotMatch(assetPage.match(/name="code"[^>]*>/)?.[0] || "", /required/);
@@ -599,13 +600,18 @@ test("Regional 01 remains available through its dashboard route", async () => {
   assert.match(inventoryPage, /id="asset-table"/);
   assert.match(inventoryPage, /id="inventory-totals"/);
   assert.match(inventoryPage, /<th class="inventory-unsold-column">Lelang belum terjual<\/th>/);
+  assert.match(expensesPage, /id="expense-form"/);
+  assert.match(expensesPage, /name="deductionDate" type="date"/);
+  assert.match(expensesPage, /name="description" type="text"/);
+  assert.match(expensesPage, /name="amount" type="number"/);
   for (const condition of ["Baik", "Rusak ringan", "Rusak berat", "Lainnya"]) {
     assert.ok(inventoryPage.includes(`<th>${condition}</th>`));
   }
   assert.doesNotMatch(inventoryPage, /<th>Kondisi<\/th>/);
   const links = [...html.matchAll(/<a class="nav-item" data-view="([^"]+)" href="#([^"]+)"/g)];
-  assert.equal(links.length, 9);
+  assert.equal(links.length, 10);
   for (const [, view, destination] of links) assert.equal(destination, view);
+  assert.match(html, /data-view="expenses" href="#expenses"><span>↘<\/span>Pengeluaran/);
   assert.match(html, /href="\/regional1\/"/);
 });
 

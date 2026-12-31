@@ -148,6 +148,12 @@ function showView(view) {
   if (view === "sales" && state.authenticated) loadSales();
   if (view === "catalog") loadCatalog();
   if (view === "reports" && state.authenticated) loadReports();
+  if (view === "expenses" && state.authenticated) {
+    if (!$("#expense-form").elements.deductionDate.value) {
+      $("#expense-form").elements.deductionDate.value = localDateValue();
+    }
+    if (!state.branches.length) loadBranchData().catch((error) => showToast(error.message, true));
+  }
 }
 
 function navigateTo(view) {
@@ -627,6 +633,33 @@ $("#auction-form").addEventListener("submit", async (event) => {
   await submitForm(event.currentTarget, "/api/auctions", "#auction-message", "Data lelang dan hasil penjualan berhasil disimpan.", async () => {
     await loadAuctionForm();
   });
+});
+
+$("#expense-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const submitButton = form.querySelector('[type="submit"]');
+  setMessage($("#expense-message"), "");
+  submitButton.disabled = true;
+  try {
+    await api("/api/auction-deductions", {
+      method: "POST",
+      body: JSON.stringify({
+        branchId: form.elements.branchId.value,
+        deductionDate: form.elements.deductionDate.value,
+        description: form.elements.description.value,
+        amount: form.elements.amount.value
+      })
+    });
+    form.elements.description.value = "";
+    form.elements.amount.value = "";
+    setMessage($("#expense-message"), "Pengeluaran berhasil dicatat.", true);
+    showToast("Pengeluaran berhasil dicatat.");
+  } catch (error) {
+    setMessage($("#expense-message"), error.message);
+  } finally {
+    submitButton.disabled = false;
+  }
 });
 
 $("#auction-edit-form").addEventListener("submit", async (event) => {

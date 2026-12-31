@@ -399,6 +399,7 @@ test("each menu item is a navigable link", async () => {
   assert.doesNotMatch(html, /simulator|sim-initial|simulation-results/i);
   const assetPage = html.match(/<section class="page" data-page="assets" hidden>([\s\S]*?)<\/section>/)?.[1];
   const inventoryPage = html.match(/<section class="page" data-page="inventory-list" hidden>([\s\S]*?)<\/section>/)?.[1];
+  const expensesPage = html.match(/<section class="page" data-page="expenses" hidden>([\s\S]*?)<\/section>/)?.[1];
   assert.match(assetPage, /id="asset-form"/);
   assert.match(assetPage, /name="code"[^>]*readonly/);
   assert.doesNotMatch(assetPage.match(/name="code"[^>]*>/)?.[0] || "", /required/);
@@ -420,14 +421,21 @@ test("each menu item is a navigable link", async () => {
   assert.doesNotMatch(inventoryPage, /<th>Cabang<\/th>/);
   assert.match(inventoryPage, /id="asset-table"/);
   assert.match(inventoryPage, /id="inventory-totals"/);
+  assert.match(expensesPage, /id="expense-form"/);
+  assert.match(expensesPage, /name="deductionDate" type="date"/);
+  assert.match(expensesPage, /name="description" type="text"/);
+  assert.match(expensesPage, /name="amount" type="number"/);
   assert.match(html, /id="asset-edit-form"/);
   for (const condition of ["Baik", "Rusak ringan", "Rusak berat", "Lainnya"]) {
     assert.ok(inventoryPage.includes(`<th>${condition}</th>`));
   }
   assert.doesNotMatch(inventoryPage, /<th>Kondisi<\/th>/);
   const links = [...html.matchAll(/<a class="nav-item" data-view="([^"]+)" href="#([^"]+)"/g)];
-  assert.equal(links.length, 9);
+  assert.equal(links.length, 10);
   for (const [, view, destination] of links) assert.equal(destination, view);
+  assert.match(html, /data-view="expenses" href="#expenses"><span>↘<\/span>Pengeluaran/);
+  const appScript = await fetch(`${origin}/app.js`).then((scriptResponse) => scriptResponse.text());
+  assert.match(appScript, /api\("\/api\/auction-deductions"/);
 });
 
 test("Regional 2 uploaded photos use the regional URL prefix", async () => {
