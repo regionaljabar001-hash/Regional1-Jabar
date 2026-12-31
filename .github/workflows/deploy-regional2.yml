@@ -1,3 +1,4 @@
+```yaml
 name: Deploy Regional 02 Jabar
 
 on:
@@ -21,16 +22,6 @@ jobs:
     defaults:
       run:
         working-directory: regional2
-        - name: Verify SSH Key Fingerprint
-  env:
-    SSH_PRIVATE_KEY: ${{ secrets.VPS_SSH_KEY_2 }}
-  run: |
-    set -euo pipefail
-    mkdir -p ~/.ssh
-    printf '%s\n' "$SSH_PRIVATE_KEY" > ~/.ssh/regional02_key
-    chmod 600 ~/.ssh/regional02_key
-    ssh-keygen -y -f ~/.ssh/regional02_key | ssh-keygen -lf -
-    rm -f ~/.ssh/regional02_key
 
     steps:
       - name: Checkout Repository
@@ -51,6 +42,7 @@ jobs:
 
       - name: Validate deployment scripts
         run: |
+          set -euo pipefail
           bash -n deploy/provision-vps.sh
           python3 -m py_compile deploy/nginx_route.py deploy/test_nginx_route.py
           python3 -m unittest discover -s deploy -p 'test_*.py' -v
@@ -72,8 +64,8 @@ jobs:
         run: |
           set -euo pipefail
 
-          test -n "$VPS_SSH_KEY"
-          : "${VPS_HOST:?VPS_HOST belum diatur}"
+          : "${VPS_SSH_KEY:?Secret VPS_SSH_KEY_2 belum diatur}"
+          : "${VPS_HOST:?Secret VPS_HOST belum diatur}"
           VPS_PORT="${VPS_PORT:-22}"
 
           mkdir -p ~/.ssh
@@ -82,21 +74,41 @@ jobs:
           printf '%s\n' "$VPS_SSH_KEY" > ~/.ssh/id_ed25519
           chmod 600 ~/.ssh/id_ed25519
 
+          # Pastikan private key dapat dibaca dan cocok dengan key VPS.
+          ssh-keygen -y -f ~/.ssh/id_ed25519 > ~/.ssh/id_ed25519.pub
+
+          ACTUAL_KEY_FINGERPRINT="$(ssh-keygen -lf ~/.ssh/id_ed25519.pub | awk '{print $2}')"
+          EXPECTED_KEY_FINGERPRINT='SHA256:sGypKjZP/DcCdrtV2fJv2iPQbCQsnDf8x7KOSNJbVGs'
+
+          echo "Fingerprint private key dari GitHub Actions: $ACTUAL_KEY_FINGERPRINT"
+
+          if [ "$ACTUAL_KEY_FINGERPRINT" != "$EXPECTED_KEY_FINGERPRINT" ]; then
+            echo "::error::Fingerprint private key GitHub Actions tidak cocok dengan public key di VPS."
+            exit 1
+          fi
+
+          # Verifikasi identitas host VPS.
           HOST_KEYS="$(ssh-keyscan -T 10 -p "$VPS_PORT" -t rsa "$VPS_HOST" 2>/dev/null)"
+
           if [ -z "$HOST_KEYS" ]; then
             echo "::error::Tidak dapat mengambil RSA host key dari VPS."
             exit 1
           fi
 
-          EXPECTED_FINGERPRINT='SHA256:t3h4GKdD00v3k5aEABh5IuzHepcFQdK2uUySayh/C+M''
-          ACTUAL_FINGERPRINT="$(printf '%s\n' "$HOST_KEYS" | ssh-keygen -lf - | awk '{print $2}')"
-          if [ "$ACTUAL_FINGERPRINT" != "$EXPECTED_FINGERPRINT" ]; then
-            echo "::error::Fingerprint host VPS tidak cocok. Expected $EXPECTED_FINGERPRINT, received $ACTUAL_FINGERPRINT."
+          EXPECTED_HOST_FINGERPRINT='SHA256:t3h4GKdD00v3k5aEABh5IuzHepcFQdK2uUySayh/C+M'
+          ACTUAL_HOST_FINGERPRINT="$(printf '%s\n' "$HOST_KEYS" | ssh-keygen -lf - | awk '{print $2}')"
+
+          if [ "$ACTUAL_HOST_FINGERPRINT" != "$EXPECTED_HOST_FINGERPRINT" ]; then
+            echo "::error::Fingerprint host VPS tidak cocok."
+            echo "Expected: $EXPECTED_HOST_FINGERPRINT"
+            echo "Received: $ACTUAL_HOST_FINGERPRINT"
             exit 1
           fi
 
           printf '%s\n' "$HOST_KEYS" > ~/.ssh/known_hosts
           chmod 600 ~/.ssh/known_hosts
+
+          echo "Private key dan host key VPS berhasil diverifikasi."
 
       - name: Verify VPS SSH authentication
         env:
@@ -110,15 +122,29 @@ jobs:
           : "${VPS_USER:?VPS_USER belum diatur}"
           VPS_PORT="${VPS_PORT:-22}"
 
-          if ! ssh -i ~/.ssh/id_ed25519 \
-            -p "$VPS_PORT" \
-            -o BatchMode=yes \
-            -o StrictHostKeyChecking=yes \
-            "$VPS_USER@$VPS_HOST" 'true'; then
-            echo "::error::SSH auth failed. Add this public key to $VPS_USER/.ssh/authorized_keys:"
-            ssh-keygen -y -f ~/.ssh/id_ed25519
+          if [ "$VPS_USER" != "root" ]; then
+            echo "::error::VPS_USER harus root karena public key Regional 02 terpasang di /root/.ssh/authorized_keys."
             exit 1
           fi
+
+          SSH_OPTIONS=(
+            -i ~/.ssh/id_ed25519
+            -p "$VPS_PORT"
+            -o IdentitiesOnly=yes
+            -o BatchMode=yes
+            -o StrictHostKeyChecking=yes
+          )
+
+          echo "Memverifikasi autentikasi SSH ke VPS..."
+
+          SSH_RESULT="$(ssh "${SSH_OPTIONS[@]}" "$VPS_USER@$VPS_HOST" 'whoami')"
+
+          if [ "$SSH_RESULT" != "root" ]; then
+            echo "::error::SSH berhasil tetapi akun remote bukan root."
+            exit 1
+          fi
+
+          echo "SSH AUTH BERHASIL. Akun VPS: $SSH_RESULT"
 
       - name: Provision Regional 02 VPS
         env:
@@ -134,27 +160,28 @@ jobs:
           : "${REGIONAL2_INTERNAL_PIN:?Secret REGIONAL2_INTERNAL_PIN belum diatur}"
           VPS_PORT="${VPS_PORT:-22}"
 
-          if ssh -i ~/.ssh/id_ed25519 \
-            -p "$VPS_PORT" \
-            -o BatchMode=yes \
-            -o StrictHostKeyChecking=yes \
-            "$VPS_USER@$VPS_HOST" \
+          SSH_OPTIONS=(
+            -i ~/.ssh/id_ed25519
+            -p "$VPS_PORT"
+            -o IdentitiesOnly=yes
+            -o BatchMode=yes
+            -o StrictHostKeyChecking=yes
+          )
+
+          if ssh "${SSH_OPTIONS[@]}" "$VPS_USER@$VPS_HOST" \
             'test -f /etc/regional2-jabar.provisioned'; then
             echo "Provisioning awal Regional 02 sudah tersedia; dilewati."
           else
-              {
-                printf 'set -euo pipefail\n'
-                printf 'export REGIONAL2_INTERNAL_PIN=%q\n' "$REGIONAL2_INTERNAL_PIN"
-                printf 'export R2_PROVISION_DIR="$(mktemp -d /run/regional2-provision.XXXXXX)"\n'
-                printf "cat > \"\$R2_PROVISION_DIR/nginx_route.py\" <<'NGINX_ROUTE_PY'\n"
-                cat regional2/deploy/nginx_route.py
-                printf '\nNGINX_ROUTE_PY\n'
-                cat regional2/deploy/provision-vps.sh
-              } | ssh -i ~/.ssh/id_ed25519 \
-                -p "$VPS_PORT" \
-                -o BatchMode=yes \
-                -o StrictHostKeyChecking=yes \
-                "$VPS_USER@$VPS_HOST" 'sudo -n /bin/bash -s'
+            {
+              printf 'set -euo pipefail\n'
+              printf 'export REGIONAL2_INTERNAL_PIN=%q\n' "$REGIONAL2_INTERNAL_PIN"
+              printf 'export R2_PROVISION_DIR="$(mktemp -d /run/regional2-provision.XXXXXX)"\n'
+              printf "cat > \"\$R2_PROVISION_DIR/nginx_route.py\" <<'NGINX_ROUTE_PY'\n"
+              cat regional2/deploy/nginx_route.py
+              printf '\nNGINX_ROUTE_PY\n'
+              cat regional2/deploy/provision-vps.sh
+            } | ssh "${SSH_OPTIONS[@]}" "$VPS_USER@$VPS_HOST" \
+              'sudo -n /bin/bash -s'
           fi
 
       - name: Check VPS prerequisites
@@ -169,189 +196,4 @@ jobs:
           : "${VPS_USER:?VPS_USER belum diatur}"
           VPS_PORT="${VPS_PORT:-22}"
 
-          ssh -i ~/.ssh/id_ed25519 \
-            -p "$VPS_PORT" \
-            -o BatchMode=yes \
-            -o StrictHostKeyChecking=yes \
-            "$VPS_USER@$VPS_HOST" \
-            'test -r /etc/regional2-jabar.provisioned'
-
-          echo "Penanda provisioning Regional 02 tersedia."
-
-      - name: Upload Application
-        env:
-          VPS_HOST: ${{ secrets.VPS_HOST }}
-          VPS_USER: ${{ secrets.VPS_USER }}
-          VPS_PORT: ${{ secrets.VPS_PORT }}
-          DEPLOY_SHA: ${{ github.sha }}
-        run: |
-          set -euo pipefail
-
-          VPS_PORT="${VPS_PORT:-22}"
-          BASE="/opt/regional2-jabar"
-          RELEASE="$BASE/releases/$DEPLOY_SHA"
-
-          ssh -i ~/.ssh/id_ed25519 \
-            -p "$VPS_PORT" \
-            -o BatchMode=yes \
-            -o StrictHostKeyChecking=yes \
-            "$VPS_USER@$VPS_HOST" \
-            "mkdir -p '$RELEASE' '$BASE/uploads'"
-
-          rsync -az --delete \
-            --exclude='node_modules/' \
-            --exclude='.env' \
-            --exclude='.env.*' \
-            -e "ssh -i ~/.ssh/id_ed25519 -p $VPS_PORT -o BatchMode=yes -o StrictHostKeyChecking=yes" \
-            regional2/ "$VPS_USER@$VPS_HOST:$RELEASE/"
-
-          rsync -az --delete \
-            -e "ssh -i ~/.ssh/id_ed25519 -p $VPS_PORT -o BatchMode=yes -o StrictHostKeyChecking=yes" \
-            shared/ "$VPS_USER@$VPS_HOST:$RELEASE/shared/"
-
-      - name: Activate Release and Rollback
-        env:
-          VPS_HOST: ${{ secrets.VPS_HOST }}
-          VPS_USER: ${{ secrets.VPS_USER }}
-          VPS_PORT: ${{ secrets.VPS_PORT }}
-          DEPLOY_SHA: ${{ github.sha }}
-        run: |
-          set -euo pipefail
-
-          VPS_PORT="${VPS_PORT:-22}"
-
-          ssh -i ~/.ssh/id_ed25519 \
-            -p "$VPS_PORT" \
-            -o BatchMode=yes \
-            -o StrictHostKeyChecking=yes \
-            "$VPS_USER@$VPS_HOST" \
-            "bash -s -- '$DEPLOY_SHA'" <<'REMOTE_SCRIPT'
-
-          set -Eeuo pipefail
-
-          DEPLOY_ID="$1"
-          BASE="/opt/regional2-jabar"
-          APP="$BASE/app"
-          RELEASE="$BASE/releases/$DEPLOY_ID"
-          BACKUPS="$BASE/backups"
-          BACKUP="$BACKUPS/app-$DEPLOY_ID.tar.gz"
-          FAILED="$BACKUPS/failed-app-$DEPLOY_ID-$(date +%s)-$$"
-
-          test -d "$RELEASE"
-          test -f "$RELEASE/package.json"
-          test -f "$RELEASE/server/index.js"
-          test -f "$RELEASE/server/schema.sql"
-          test -f "$RELEASE/shared/sold-assets-report.js"
-
-          mkdir -p "$BACKUPS"
-
-          cd "$RELEASE"
-          npm ci --omit=dev
-
-          if [ -d "$APP" ]; then
-            tar -czf "$BACKUP" \
-              --exclude='./node_modules' \
-              --exclude='./.git' \
-              --exclude='./.env' \
-              -C "$APP" .
-            mv "$APP" "$FAILED"
-          fi
-
-          mv "$RELEASE" "$APP"
-
-          rollback() {
-            echo "Deployment gagal. Rollback dimulai..."
-            if [ -d "$APP" ]; then
-              mv "$APP" "$FAILED-rollback-$(date +%s)"
-            fi
-            if [ -f "$BACKUP" ]; then
-              mkdir -p "$APP"
-              tar -xzf "$BACKUP" -C "$APP"
-              cd "$APP"
-              npm ci --omit=dev
-            fi
-            sudo -n /usr/bin/systemctl restart regional2-jabar.service
-          }
-
-          if ! sudo -n /usr/bin/systemctl restart regional2-jabar.service; then
-            rollback
-            exit 1
-          fi
-
-          HEALTH_OK=0
-          for attempt in $(seq 1 30); do
-            if curl --silent --fail http://127.0.0.1:3011/ -o /dev/null; then
-              HEALTH_OK=1
-              break
-            fi
-            sleep 2
-          done
-
-          if [ "$HEALTH_OK" -ne 1 ]; then
-            rollback
-            exit 1
-          fi
-
-          echo "DEPLOYMENT BERHASIL: $DEPLOY_ID"
-          sudo -n /usr/bin/systemctl status regional2-jabar.service
-          REMOTE_SCRIPT
-
-      - name: Verify public Regional 02 URL and PIN
-        env:
-          REGIONAL2_INTERNAL_PIN: ${{ secrets.REGIONAL2_INTERNAL_PIN }}
-        run: |
-          set -euo pipefail
-
-          : "${REGIONAL2_INTERNAL_PIN:?Secret REGIONAL2_INTERNAL_PIN belum diatur}"
-          BASE_URL=https://cmsmaju.my.id/regional2
-          RESPONSE_DIR="$(mktemp -d)"
-          trap 'rm -rf "$RESPONSE_DIR"' EXIT
-
-          HOME_STATUS="$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' "$BASE_URL/")"
-          CATALOG_STATUS="$(curl --silent --show-error --output "$RESPONSE_DIR/catalog.json" --write-out '%{http_code}' "$BASE_URL/api/public/branches")"
-          INTERNAL_STATUS="$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' "$BASE_URL/api/branches")"
-
-          test "$HOME_STATUS" = 200
-          test "$CATALOG_STATUS" = 200
-          test "$INTERNAL_STATUS" = 401
-          python3 -c 'import json,sys; assert isinstance(json.load(open(sys.argv[1])), list)' "$RESPONSE_DIR/catalog.json"
-
-          printf '{"pin":"%s"}' "$REGIONAL2_INTERNAL_PIN" |
-            curl --silent --show-error \
-              --dump-header "$RESPONSE_DIR/auth.headers" \
-              --output "$RESPONSE_DIR/auth.json" \
-              --write-out '%{http_code}' \
-              --header 'Content-Type: application/json' \
-              --data-binary @- \
-              "$BASE_URL/api/auth" > "$RESPONSE_DIR/auth.status"
-
-          test "$(cat "$RESPONSE_DIR/auth.status")" = 200
-          grep -Fq '{"authenticated":true}' "$RESPONSE_DIR/auth.json"
-          grep -Eiq '^set-cookie: regional02_internal=.*; path=/regional2;.*httponly;.*samesite=strict;.*secure' "$RESPONSE_DIR/auth.headers"
-
-          echo "URL Regional 02, katalog publik, proteksi PIN, dan cookie produksi terverifikasi."
-
-      - name: Remove temporary provisioning sudo
-        env:
-          VPS_HOST: ${{ secrets.VPS_HOST }}
-          VPS_USER: ${{ secrets.VPS_USER }}
-          VPS_PORT: ${{ secrets.VPS_PORT }}
-        run: |
-          set -euo pipefail
-
-          VPS_PORT="${VPS_PORT:-22}"
-          SSH_OPTIONS=(-i ~/.ssh/id_ed25519 -p "$VPS_PORT" -o BatchMode=yes -o StrictHostKeyChecking=yes)
-
-          PENDING_CLEANUP="$(ssh "${SSH_OPTIONS[@]}" "$VPS_USER@$VPS_HOST" \
-            'if [ -r /etc/regional2-jabar.provisioning-sudo-pending ]; then echo yes; else echo no; fi')"
-          if [ "$PENDING_CLEANUP" = yes ]; then
-            ssh "${SSH_OPTIONS[@]}" "$VPS_USER@$VPS_HOST" 'sudo -n /bin/bash -s' <<'REMOTE_SCRIPT'
-          set -euo pipefail
-          rm -f /etc/sudoers.d/regional2-deploy
-          rm -f /etc/regional2-jabar.provisioning-sudo-pending
-          visudo -c
-          echo "Hak sudo provisioning sementara telah dicabut."
-          REMOTE_SCRIPT
-          else
-            echo "Tidak ada akses sudo provisioning sementara untuk dicabut."
-          fi
+          ssh -
